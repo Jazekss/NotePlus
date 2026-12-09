@@ -8,6 +8,13 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 
 <!-- TODO: add screenshots to docs/ and embed them here -->
 
+## What's new
+
+**0.4.0** — import `.txt` / `.md` (drag & drop or *Import*), resizable tables, Ctrl+D / Ctrl+Shift+↑↓ for lines, search ✕ and Esc to stop highlighting, copying keeps list numbering, in-app "new version available" notice. Fixed mixed-up Latvian texts in the Backups and About dialogs.
+
+**0.3.2** — Back / mouse Back button returns home, About dialog.
+**0.3.1** — automatic backups, install to `Program Files\JKapps\Note+`, data in `%LOCALAPPDATA%\JKapps\Note+`.
+
 ## Features
 
 **Home screen**
