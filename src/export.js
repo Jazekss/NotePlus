@@ -98,6 +98,16 @@ const Exporter = (() => {
         else out.push({ k: 'code', s: code });
       } else if (tag === 'UL' || tag === 'OL') {
         listLines(el, 0, ctx, out);
+      } else if (tag === 'TABLE' || tag === 'TBODY' || tag === 'THEAD' || tag === 'TR') {
+        const rows = tag === 'TR' ? [el] : [...el.querySelectorAll('tr')];
+        const cells = rows.map(tr => [...tr.children].filter(c => /^T[DH]$/.test(c.tagName))
+          .map(td => inline(td, ctx).replace(/\s*\n\s*/g, ' ').trim()));
+        if (!cells.length) continue;
+        if (ctx.md) {
+          const n = Math.max(...cells.map(r => r.length));
+          const line = r => '| ' + Array.from({ length: n }, (_, i) => (r[i] || '').replace(/\|/g, '\\|')).join(' | ') + ' |';
+          out.push({ k: 'table', s: [line(cells[0]), '|' + ' --- |'.repeat(n), ...cells.slice(1).map(line)].join(NL) });
+        } else cells.forEach(r => out.push({ k: 'table', s: r.join(' | ') }));
       } else if (/^H[1-6]$/.test(tag)) {
         const t = inline(el, ctx).trim();
         out.push({ k: 'head', s: ctx.md ? '#'.repeat(+tag[1]) + ' ' + t : t });

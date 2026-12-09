@@ -23,6 +23,12 @@
     arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     up: '<svg viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></svg>',
     save: '<svg viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M7 3v5h8V3M7 21v-7h10v7"/></svg>',
+    importF: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 11v6M9 14l3 3 3-3"/></svg>',
+    table: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16M15 4v16"/></svg>',
+    colL: '<svg viewBox="0 0 24 24"><rect x="10" y="4" width="11" height="16" rx="2"/><path d="M6 9v6M3 12h6"/></svg>',
+    colR: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="11" height="16" rx="2"/><path d="M18 9v6M15 12h6"/></svg>',
+    width: '<svg viewBox="0 0 24 24"><path d="M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"/></svg>',
+    height: '<svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>',
     restoreFile: '<svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>',
     down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
     eraser: '<svg viewBox="0 0 24 24"><path d="m7 21-4-4L14 6l7 7-8 8z"/><path d="M22 21H7"/></svg>',
@@ -41,7 +47,7 @@
   /* ================= iestatījumi ================= */
   /* Iestatījumi glabājas gan localStorage (ātrai startēšanai), gan meta.json → prefs
    * (lai tie nonāk rezerves kopijās un nepazūd kopā ar WebView datiem). */
-  const PREF_KEYS = ['theme', 'font', 'zoom', 'view', 'sort', 'lang'];
+  const PREF_KEYS = ['theme', 'font', 'zoom', 'view', 'sort', 'lang', 'updAuto', 'updSeen'];
   let metaReady = false, prefTimer = 0;
   const pref = {
     get(k, d) { try { return localStorage.getItem('np_' + k) ?? d; } catch (e) { return d; } },
@@ -106,6 +112,7 @@
   }
   function applyLang() {
     I18n.apply();
+    document.body.dataset.drop = t('dropFiles');
     $('langBtn').textContent = I18n.lang.toUpperCase();
     $('search').placeholder = t(current ? 'searchTab' : 'searchHome');
     buildPalette('forePal', FORE, 'fore');
@@ -148,9 +155,15 @@
           <dt>${t('feedback')}</dt><dd><a href="#" data-url="issues">${t('reportIssue')}</a></dd>
           <dt>${t('license')}</dt><dd>MIT · © 2026 Jazekss</dd>
         </dl>
+        <div class="about-upd">
+          <label><input type="checkbox" id="updAutoChk" ${pref.get('updAuto', '1') !== '0' ? 'checked' : ''}> ${t('updAuto')}</label>
+          <button class="btn" id="updNowBtn">${t('updCheckNow')}</button>
+        </div>
         <p class="about-small">Tauri 2 · Rust · HTML/CSS/JS</p>
       </div>`
     });
+    $('updAutoChk').onchange = e => pref.set('updAuto', e.target.checked ? '1' : '0');
+    $('updNowBtn').onclick = () => { $('modalOk').click(); setTimeout(() => checkUpdate(true), 50); };
     $('modalBody').querySelectorAll('a[data-url]').forEach(a => {
       a.onclick = e => { e.preventDefault(); openUrl(LINKS[a.dataset.url]); };
     });
@@ -246,6 +259,13 @@
     return new Promise(res => {
       input.value = '';
       input.onchange = () => res(input.files[0] || null);
+      input.click();
+    });
+  }
+  function pickFiles(input) {
+    return new Promise(res => {
+      input.value = '';
+      input.onchange = () => res([...input.files]);
       input.click();
     });
   }
@@ -407,7 +427,7 @@
 
   let dragNb = null;
   function renderHome() {
-    const q = current ? '' : $('search').value.trim().toLowerCase();
+    const q = current ? '' : activeQuery().trim().toLowerCase();
     const sort = $('sortSel').value;
     let list = notebooks.slice();
     if (q) {
@@ -427,6 +447,7 @@
       if (q && !items.length) return;
       const sec = document.createElement('section');
       sec.className = 'cat';
+      sec.dataset.cat = cat.id || '';
       if (cat.id) {
         const head = document.createElement('div');
         head.className = 'cat-head';
@@ -634,7 +655,9 @@
     $('search').value = '';
     $('search').placeholder = t(nb ? 'searchTab' : 'searchHome');
     $('fCount').textContent = '';
+    searchOff = false;
     clearFind();
+    searchUI();
   }
 
   function openNotebook(nb) {
@@ -707,6 +730,7 @@
           { label: t('duplicateTab'), icon: ICON.copy, action: () => duplicateTab(tab) },
           { label: t('exportTabMd'), icon: ICON.md, action: () => exportNote(current, tab, 'md') },
           { label: t('exportTabTxt'), icon: ICON.txt, action: () => exportNote(current, tab, 'txt') },
+          { label: t('importAsTab'), icon: ICON.importF, action: () => importPicked() },
           ed ? { label: t('clearCopied'), icon: ICON.eraser, action: () => { ed.api.clearCopied(); tab.lastCopied = 0; renderTabs(); } } : null,
           '-',
           { label: t('deleteTab'), icon: ICON.trash, danger: true, action: () => deleteTab(tab) }
@@ -908,7 +932,9 @@
       '-',
       { title: t('exportOnlyTab', tab.title) },
       { label: t('markdown'), icon: ICON.md, action: () => exportNote(current, tab, 'md') },
-      { label: t('plainText'), icon: ICON.txt, action: () => exportNote(current, tab, 'txt') }
+      { label: t('plainText'), icon: ICON.txt, action: () => exportNote(current, tab, 'txt') },
+      '-',
+      { label: t('importAsTab'), icon: ICON.importF, action: () => importPicked() }
     ]);
   };
 
@@ -999,6 +1025,65 @@
     else if (act === 'code' || act === 'cmd') ed.api.insertCblock(act);
     else if (act === 'hr') { Editor.exec('insertHorizontalRule'); ed.api.changed(); }
   });
+
+  /* tabulas izvēle (kā Word: pele pāri režģim) */
+  (function buildTablePicker() {
+    const box = $('tblPick');
+    const R = 8, C = 8;
+    box.innerHTML = `<div class="tp-grid">${'<i></i>'.repeat(R * C)}</div><div class="tp-lbl"></div>`;
+    const cells = [...box.querySelectorAll('i')];
+    const lbl = box.querySelector('.tp-lbl');
+    let pick = [0, 0];
+    const paint = (r, c) => {
+      pick = [r, c];
+      cells.forEach((el, i) => el.classList.toggle('on', Math.floor(i / C) < r && i % C < c));
+      lbl.textContent = r ? `${c} × ${r}` : t('table');
+    };
+    paint(0, 0);
+    box.addEventListener('mousedown', e => e.preventDefault());
+    box.addEventListener('mouseover', e => {
+      const i = cells.indexOf(e.target);
+      if (i >= 0) paint(Math.floor(i / C) + 1, i % C + 1);
+    });
+    box.addEventListener('mouseleave', () => paint(0, 0));
+    box.addEventListener('click', e => {
+      e.stopPropagation();
+      if (!pick[0] || !Editor.active) return;
+      document.querySelectorAll('.dd.open').forEach(d => d.classList.remove('open'));
+      restoreSel();
+      Editor.active.api.insertTable(pick[0], pick[1]);
+      paint(0, 0);
+    });
+  })();
+
+  /* tabulas konteksta izvēlne (labais klikšķis šūnā) */
+  $('editorWrap').addEventListener('contextmenu', e => {
+    const td = e.target.closest && e.target.closest('.editor td, .editor th');
+    if (!td || !Editor.active) return;
+    e.preventDefault();
+    const ed = Editor.active;
+    const s = getSelection();
+    if (!s.rangeCount || !td.contains(s.getRangeAt(0).startContainer)) {
+      const pos = document.caretRangeFromPoint(e.clientX, e.clientY);
+      const r = pos && td.contains(pos.startContainer) ? pos : (() => { const x = document.createRange(); x.selectNodeContents(td); x.collapse(false); return x; })();
+      s.removeAllRanges(); s.addRange(r);
+    }
+    const run = a => () => ed.api.tableCmd(a);
+    menu(e.clientX, e.clientY, [
+      { label: t('rowAbove'), icon: ICON.up, action: run('rowAbove') },
+      { label: t('rowBelow'), icon: ICON.down, action: run('rowBelow') },
+      { label: t('colLeft'), icon: ICON.colL, action: run('colLeft') },
+      { label: t('colRight'), icon: ICON.colR, action: run('colRight') },
+      '-',
+      { label: t('fitWidth'), icon: ICON.width, action: run('fitWidth') },
+      { label: t('evenCols'), icon: ICON.table, action: run('evenCols') },
+      { label: t('resetHeights'), icon: ICON.height, action: run('resetHeights') },
+      '-',
+      { label: t('delRow'), icon: ICON.trash, action: run('delRow') },
+      { label: t('delCol'), icon: ICON.trash, action: run('delCol') },
+      { label: t('delTable'), icon: ICON.trash, danger: true, action: run('delTable') }
+    ]);
+  });
   $('blockSel').addEventListener('change', () => {
     restoreSel();
     Editor.exec('formatBlock', $('blockSel').value);
@@ -1057,13 +1142,27 @@
 
   /* ================= meklēšana: sākumā – filtrē kartiņas, piezīmē – meklē cilnē ================= */
   let findRanges = [], findIdx = 0;
+  let searchOff = false;   // Esc: teksts paliek laukā, bet nemeklē / neizceļ
+  function activeQuery() { return searchOff ? '' : $('search').value; }
+  function searchUI() {
+    const box = $('search').parentNode;
+    box.classList.toggle('has-q', !!$('search').value);
+    box.classList.toggle('off', searchOff && !!$('search').value);
+  }
+  function searchPause() {
+    searchOff = true;
+    clearFind();
+    $('fCount').textContent = '';
+    if (!current) renderHome();
+    searchUI();
+  }
   function clearFind() {
     findRanges = [];
     if (window.CSS && CSS.highlights) { CSS.highlights.delete('np-find'); CSS.highlights.delete('np-find-cur'); }
   }
   function runFind() {
     findRanges = [];
-    const q = $('search').value.toLowerCase();
+    const q = activeQuery().toLowerCase();
     const ed = Editor.active && Editor.active.ed;
     if (q && ed) {
       const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT, {
@@ -1085,7 +1184,7 @@
     paintFind();
   }
   function paintFind() {
-    $('fCount').textContent = $('search').value ? (findRanges.length ? `${findIdx + 1}/${findRanges.length}` : '0') : '';
+    $('fCount').textContent = activeQuery() ? (findRanges.length ? `${findIdx + 1}/${findRanges.length}` : '0') : '';
     if (!(window.CSS && CSS.highlights)) return;
     if (!findRanges.length) { clearFind(); return; }
     CSS.highlights.set('np-find', new Highlight(...findRanges));
@@ -1108,19 +1207,38 @@
     getSelection().addRange(r);
   }
   $('search').addEventListener('input', () => {
+    searchOff = false;
+    searchUI();
     if (current) { findIdx = 0; runFind(); } else renderHome();
   });
   $('search').addEventListener('keydown', e => {
     if (e.key === 'Escape') {
+      // teksts paliek, meklēšana apstājas; piezīmē – atrastais tiek iezīmēts redaktorā
       e.preventDefault();
-      const had = $('search').value;
-      $('search').value = '';
-      if (current) { if (had) selectFound(); clearFind(); $('fCount').textContent = ''; if (!had) Editor.active && Editor.active.focus(); }
-      else renderHome();
+      e.stopPropagation();
+      if (current) {
+        if (findRanges.length && !searchOff) selectFound();
+        else Editor.active && Editor.active.focus();
+      } else $('search').blur();
+      searchPause();
       return;
     }
-    if (current && e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (searchOff) { searchOff = false; searchUI(); if (current) { findIdx = 0; runFind(); } else renderHome(); }
+      else if (current) stepFind(e.shiftKey ? -1 : 1);
+    }
   });
+  $('fClear').addEventListener('mousedown', e => e.preventDefault());
+  $('fClear').onclick = () => {
+    $('search').value = '';
+    searchOff = false;
+    clearFind();
+    $('fCount').textContent = '';
+    if (!current) renderHome();
+    searchUI();
+    $('search').focus();
+  };
   $('fPrev').onclick = () => stepFind(-1);
   $('fNext').onclick = () => stepFind(1);
 
@@ -1136,12 +1254,154 @@
     }
   }, { passive: false });
 
+  /* ================= imports (.txt / .md) ================= */
+  async function importFiles(files, catId) {
+    const txt = files.filter(f => Importer.isText(f));
+    if (!txt.length) { if (files.length) toast(t('importUnsupported')); return; }
+    const notes = [];
+    for (const f of txt) {
+      try { notes.push(await Importer.fileToNote(f)); }
+      catch (e) { toast(t('importFailed', e.message || e)); }
+    }
+    if (!notes.length) return;
+    if (current) {
+      // piezīmē – katrs fails kļūst par jaunu cilni
+      notes.forEach(n => current.tabs.push({ id: uid(), title: n.title, html: n.html }));
+      switchTab(current.tabs[current.tabs.length - 1].id);
+      scheduleSave();
+    } else {
+      // sākumā – katrs fails kļūst par jaunu piezīmi
+      let last = null;
+      for (const n of notes) {
+        last = {
+          id: uid(), title: n.title, color: CARD_COLORS[notebooks.length % CARD_COLORS.length], logo: null,
+          created: Date.now(), updated: Date.now(), lastCopied: 0,
+          category: catId && meta.categories.some(c => c.id === catId) ? catId : null,
+          tabs: [{ id: uid(), title: t('defaultTab'), html: n.html }]
+        };
+        last.activeTab = last.tabs[0].id;
+        notebooks.push(last);
+        await persist(last);
+      }
+      if (notes.length === 1) openNotebook(last); else renderHome();
+    }
+    toast(t('imported', notes.length));
+  }
+  async function importPicked() {
+    const files = await pickFiles($('fileImport'));
+    if (files.length) importFiles(files, null);
+  }
+  $('importBtn').onclick = importPicked;
+
+  // faila ievilkšana logā (attēlus redaktorā apstrādā pats redaktors)
+  let fileDragDepth = 0;
+  const hasFiles = e => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  document.addEventListener('dragenter', e => {
+    if (!hasFiles(e)) return;
+    fileDragDepth++;
+    // norāde tikai, ja velk ne-attēlus (attēlus ievieto redaktorā kā līdz šim)
+    const items = [...(e.dataTransfer.items || [])];
+    if (!items.length || items.some(it => !it.type.startsWith('image/'))) document.body.classList.add('file-drag');
+  });
+  document.addEventListener('dragleave', e => {
+    if (!hasFiles(e)) return;
+    fileDragDepth = Math.max(0, fileDragDepth - 1);
+    if (!fileDragDepth) document.body.classList.remove('file-drag');
+  });
+  document.addEventListener('dragover', e => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();               // citādi WebView atvērtu failu pats
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('drop', e => {
+    fileDragDepth = 0;
+    document.body.classList.remove('file-drag');
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const files = [...e.dataTransfer.files].filter(f => !f.type.startsWith('image/'));
+    if (!files.length) return;
+    const sec = !current && e.target.closest && e.target.closest('.cat');
+    importFiles(files, sec ? sec.dataset.cat || null : null);
+  });
+
+  /* ================= jaunas versijas pārbaude (GitHub releases) ================= */
+  const REPO = 'Jazekss/NotePlus';
+  let update = null;   // { ver, page, url, notes }
+  const verCmp = (a, b) => {
+    const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+    const pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+    return 0;
+  };
+  async function checkUpdate(manual) {
+    if (!Store.isTauri) { if (manual) toast(t('updFailed', 'browser')); return; }
+    try {
+      const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      const cur = await appVersion();
+      const ver = String(j.tag_name || '').replace(/^v/, '');
+      if (!ver || verCmp(ver, cur) <= 0) {
+        update = null;
+        $('updBtn').classList.add('hidden');
+        if (manual) toast(t('upToDate', cur));
+        return;
+      }
+      const asset = (j.assets || []).find(a => /setup\.exe$/i.test(a.name));
+      update = { ver, page: j.html_url, url: asset ? asset.browser_download_url : '', notes: j.body || '' };
+      $('updBtn').classList.remove('hidden');
+      // paziņojam tikai VIENREIZ par katru versiju; pēc tam – tikai pulsējoša ikona
+      if (manual || pref.get('updSeen', '') !== ver) { pref.set('updSeen', ver); showUpdate(); }
+    } catch (e) { if (manual) toast(t('updFailed', e.message || e)); }
+  }
+  async function showUpdate() {
+    if (!update) return;
+    const cur = await appVersion();
+    const canInstall = !!update.url;
+    const p = modal({
+      title: t('updTitle'),
+      ok: canInstall ? t('updInstall') : t('updOpenPage'),
+      body: `<p>${t('updBody', esc(update.ver), esc(cur))}</p>` +
+        (update.notes ? `<div class="upd-notes">${esc(update.notes.replace(/\r/g, '').slice(0, 1500))}</div>` : '') +
+        `<p class="upd-links"><a href="#" id="updPage">${t('updOpenPage')}</a></p>`
+    });
+    const link = $('updPage');
+    if (link) link.onclick = ev => { ev.preventDefault(); openUrl(update.page); };
+    const ok = await p;
+    if (!ok) return;   // “Vēlāk” / Esc
+    if (!canInstall) { openUrl(update.page); return; }
+    try {
+      toast(t('updDownloading'));
+      await flushSave();
+      try { await Store.backup.now(false); } catch (e) { }
+      await window.__TAURI__.core.invoke('download_update', { url: update.url });
+    } catch (e) {
+      toast(t('updFailed', e.message || e));
+      openUrl(update.page);
+    }
+  }
+  $('updBtn').onclick = showUpdate;
+  if (pref.get('updAuto', '1') !== '0') {
+    setTimeout(() => checkUpdate(false), 15000);
+    setInterval(() => { if (pref.get('updAuto', '1') !== '0') checkUpdate(false); }, 12 * 3600 * 1000);
+  }
+
   /* ================= globālie īsinājumtaustiņi ================= */
   document.addEventListener('keydown', e => {
     if (!$('modal').classList.contains('hidden')) return;
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
-    if (e.key === 'Escape') { hideMenu(); document.querySelectorAll('.dd.open').forEach(d => d.classList.remove('open')); }
-    if (ctrl && e.code === 'KeyF') { e.preventDefault(); $('search').focus(); $('search').select(); if (current) runFind(); return; }
+    if (e.key === 'Escape') {
+      hideMenu();
+      document.querySelectorAll('.dd.open').forEach(d => d.classList.remove('open'));
+      if (e.target !== $('search') && $('search').value && !searchOff) searchPause();
+    }
+    if (ctrl && e.code === 'KeyF') {
+      e.preventDefault();
+      searchOff = false; searchUI();
+      $('search').focus(); $('search').select();
+      if (current) runFind(); else renderHome();
+      return;
+    }
     if (!current) {
       if (ctrl && e.code === 'KeyN') { e.preventDefault(); newNotebook(null); }
       return;

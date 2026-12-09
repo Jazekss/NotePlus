@@ -40,6 +40,10 @@ pnpm icons            # ikonas no _materials/AppIcons_Note+.svg
 | Teksta izmērs | Ctrl + peles ritulis, Ctrl+= / Ctrl+- , Ctrl+0 – atiestatīt |
 | Kopēt teksta bloku | pele virs bloka → poga labajā malā (bloku atdala tukša rinda vai koda bloks) |
 | Attēls | ielīmēt (Ctrl+V), ievilkt vai poga; izmēru maina labais apakšējais stūris; turi peli 1 s – lielais skats |
+| Tabula | rīkjoslas režģis; šūnas labā / apakšējā mala – kolonnas platums / rindas augstums; pēdējās šūnas stūris – visa tabula; labais klikšķis – rindas, kolonnas, dzēst; Tab – nākamā šūna |
+| Dublēt rindu | Ctrl+D |
+| Pārvietot rindu | Ctrl+Shift+↑ / ↓ (arī saraksta punktus, tabulas rindas, koda rindas) |
+| Kopēt ar numerāciju | parasts Ctrl+C – numuri `1.`, `a.` un `[x]` saglabājas arī WhatsApp / čatā |
 
 ## Navigācija
 | | |
@@ -49,6 +53,9 @@ pnpm icons            # ikonas no _materials/AppIcons_Note+.svg
 | Eksports | lejupielādes poga augšā vai labais klikšķis uz kartiņas/cilnes → .md / .txt (attēli mapē `<nosaukums>_attēli`) |
 | Logs | velc aiz tukšas vietas augšējā joslā (arī logo), dubultklikšķis – maksimizēt |
 | Meklēt | Ctrl+F (sākumā – visās piezīmēs, piezīmē – aktīvajā cilnē; Enter / Shift+Enter – nākamais/iepriekšējais) |
+| Meklēšanas lauks | ✕ – notīrīt; Esc – teksts paliek, bet izcēlumi pazūd (Enter – meklēt atkal) |
+| Importēt .txt / .md | ievelc failu logā vai poga “Importēt” (sākumā – jaunas piezīmes, piezīmē – jaunas cilnes) |
+| Jauna versija | pārbauda GitHub 15 s pēc starta un ik 12 h (izslēdzams “Par programmu”), pulsējoša ikona augšā |
 | Jauna cilne | Ctrl+T |
 | Pārslēgt cilnes | Ctrl+Tab / Ctrl+Shift+Tab |
 | Pārsaukt cilni | dubultklikšķis; vilkt – mainīt secību; vidējā poga – aizvērt |

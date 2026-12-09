@@ -363,6 +363,42 @@ fn open_url(url: String) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Jaunās versijas instalētāja lejupielāde uz %TEMP% (ar Windows curl.exe) un palaišana.
+/// Atļauts tikai no https://github.com/Jazekss/NotePlus/releases/download/…; pēc palaišanas programma aizveras.
+#[tauri::command]
+async fn download_update(app: AppHandle, url: String) -> Result<(), String> {
+    const PREFIX: &str = "https://github.com/Jazekss/NotePlus/releases/download/";
+    let ok = url.starts_with(PREFIX)
+        && url.to_ascii_lowercase().ends_with(".exe")
+        && url.chars().all(|c| c.is_ascii_alphanumeric() || "/:.-_%+".contains(c));
+    if !ok {
+        return Err("Neatļauta saite".into());
+    }
+    let target = std::env::temp_dir().join("NotePlus-setup.exe");
+    let _ = fs::remove_file(&target);
+    let mut cmd = std::process::Command::new("curl.exe");
+    cmd.args(["-L", "--fail", "--silent", "--show-error", "-o"]).arg(&target).arg(&url);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = cmd.output().map_err(|e| format!("curl: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    if fs::metadata(&target).map(|m| m.len()).unwrap_or(0) < 100_000 {
+        return Err("Lejupielādētais fails ir bojāts".into());
+    }
+    std::process::Command::new(&target).spawn().map_err(|e| e.to_string())?;
+    let h = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        h.exit(0);
+    });
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct ExportImage {
     name: String,
@@ -448,7 +484,8 @@ pub fn run() {
             list_backups,
             restore_backup,
             open_backups_dir,
-            open_url
+            open_url,
+            download_update
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

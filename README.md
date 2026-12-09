@@ -27,8 +27,14 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 - Every text block (separated by an empty line or a code block) gets a copy button on hover
 - **Copied text stays marked** with a faint green background (hover shows when) and the tab gets a copy icon, so you don't copy the same thing twice
 - Images: paste, drop or insert; resize by dragging the corner; hover for 1 s to open a large preview
+- **Tables**: insert from the toolbar grid; drag a cell's right / bottom border to change a column width / row height, drag the last cell's corner to resize the whole table; right-click for rows, columns, fit to page and delete; Tab moves between cells
+- **Ctrl+D** duplicates the line, **Ctrl+Shift+↑/↓** moves it (also list items, table rows and lines in code blocks)
+- Copying keeps list **numbering** (`1.`, `a.`, `[x]`) in plain text, so it survives pasting into chats and messengers
 - Find in tab (Ctrl+F), zoom text (Ctrl + mouse wheel, Ctrl+0 to reset), light/dark theme
 - Autosave (no "Save" needed); deleted notes go to a `_trash` folder
+- **Import** `.txt` / `.md` files: drop them on the window or use *Import* (home screen → new notes, inside a note → new tabs); Markdown headings, lists, tables and code blocks are converted, ANSI (Windows-1257) text is detected
+- Search box: **✕** clears it, **Esc** keeps the text but stops highlighting (Enter resumes)
+- Checks GitHub for a new version (15 s after start, then every 12 h; can be turned off in *About*) and offers to download and install it
 - **Export** a whole note or a single tab to **Markdown (.md)** or **plain text (.txt)** — images are saved to a `<name>_images` folder next to the file (folder name follows the UI language)
 
 **Window**
@@ -77,7 +83,6 @@ Push a tag like `v0.2.0` — the GitHub Actions workflow builds the Windows inst
 - Tags/folders and pinned notes
 - Sync through a user-chosen folder (OneDrive, Dropbox…)
 - Links between notes
-- Import from `.txt` / `.md`
 - Global hotkey for a quick note
 - Theme and color customization
 

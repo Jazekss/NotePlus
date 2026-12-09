@@ -7,7 +7,8 @@ const Editor = (() => {
   const RING = '<svg class="hover-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
   const MARK = '<!--noteplus-->';
   const BLOCK_SEL = 'div,p,h1,h2,h3,h4,li,blockquote,pre';
-  const KEEP_STYLE = ['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'width'];
+  const KEEP_STYLE = ['color', 'background-color', 'font-weight', 'font-style', 'text-decoration', 'text-decoration-line', 'width', 'height'];
+  const TBL_COL_W = 140;      // jaunas tabulas kolonnas platums (px)
 
   let active = null;          // aktīvā redaktora objekts
   const all = new Set();
@@ -94,12 +95,23 @@ const Editor = (() => {
     return b;
   }
 
+  function makeTable(rows, cols) {
+    const tbl = document.createElement('table');
+    tbl.className = 'np-table';
+    tbl.style.width = (cols * TBL_COL_W) + 'px';
+    let h = '<colgroup>' + `<col style="width:${TBL_COL_W}px">`.repeat(cols) + '</colgroup><tbody>';
+    for (let r = 0; r < rows; r++) h += '<tr>' + '<td><br></td>'.repeat(cols) + '</tr>';
+    tbl.innerHTML = h + '</tbody>';
+    return tbl;
+  }
+
   function cleanStyles(root) {
     root.querySelectorAll('[style]').forEach(el => {
       if (el.classList.contains('img-wrap')) return;
       const st = el.style;
       const keep = {};
       KEEP_STYLE.forEach(p => { const v = st.getPropertyValue(p); if (v) keep[p] = v; });
+      if (keep.height && !el.matches('tr,td,th,col,table')) delete keep.height;
       el.removeAttribute('style');
       Object.entries(keep).forEach(([p, v]) => el.style.setProperty(p, v));
       if (!el.getAttribute('style')) el.removeAttribute('style');
@@ -187,6 +199,10 @@ const Editor = (() => {
         pre.setAttribute('spellcheck', 'false');
         if (b.parentNode === ed && !b.nextSibling) ed.appendChild(newLine());
       });
+      ed.querySelectorAll('table').forEach(tbl => {
+        tbl.classList.add('np-table');
+        if (tbl.parentNode === ed && !tbl.nextSibling) ed.appendChild(newLine());
+      });
       ed.querySelectorAll('img').forEach(img => {
         if (!img.parentNode.classList.contains('img-wrap')) {
           const w = document.createElement('span');
@@ -227,6 +243,12 @@ const Editor = (() => {
       for (const ch of ed.children) {
         if (ch.matches('ul,ol')) {
           ch.querySelectorAll('li').forEach(li => push(li, li.getBoundingClientRect().top - base, lh(li)));
+        } else if (ch.tagName === 'TABLE') {
+          [...ch.rows].forEach(tr => {
+            const td = tr.cells[0];
+            const pt = td ? parseFloat(getComputedStyle(td).paddingTop) : 0;
+            push(tr, tr.getBoundingClientRect().top - base + pt, td ? lh(td) : 18);
+          });
         } else if (ch.classList.contains('cblock')) {
           const pre = ch.querySelector('pre');
           const t = pre.getBoundingClientRect().top - base + parseFloat(getComputedStyle(pre).paddingTop);
@@ -271,7 +293,7 @@ const Editor = (() => {
         curIdx = lines.findIndex(l => l.el === pre && l.idx === idx);
       } else {
         const li = closest(node, 'li', ed);
-        const target = li || topLevel(node, ed);
+        const target = li || closest(node, 'tr', ed) || topLevel(node, ed);
         curIdx = lines.findIndex(l => l.el === target);
       }
       if (curIdx >= 0 && spans[curIdx]) spans[curIdx].classList.add('cur');
@@ -411,6 +433,239 @@ const Editor = (() => {
         changed();
       }
       caretTo(target, !forward);
+    }
+
+    /* ---------- tabulas ---------- */
+    function insertTable(rows, cols) {
+      if (!rangeIn(ed)) caretTo(ed.lastElementChild || ed, true);
+      const r = rangeIn(ed);
+      const tbl = makeTable(rows, cols);
+      const top = r ? topLevel(r.startContainer === ed ? ed.childNodes[r.startOffset] || ed.lastChild : r.startContainer, ed) : null;
+      if (top && top.nodeType === 1 && top.matches('div,p') && !top.textContent.trim() && !top.querySelector('img')) top.replaceWith(tbl);
+      else if (top) top.after(tbl);
+      else ed.appendChild(tbl);
+      if (!tbl.nextSibling) tbl.after(newLine());
+      caretTo(tbl.rows[0].cells[0]);
+      changed();
+    }
+    // kolonnu platumi -> <col> + tabulas kopējais platums (fiksēts izkārtojums)
+    function ensureCols(tbl) {
+      let cg = tbl.querySelector(':scope > colgroup');
+      const n = Math.max(...[...tbl.rows].map(r => r.cells.length), 1);
+      const first = tbl.rows[0];
+      if (!cg) { cg = document.createElement('colgroup'); tbl.prepend(cg); }
+      while (cg.children.length < n) cg.appendChild(document.createElement('col'));
+      while (cg.children.length > n) cg.lastElementChild.remove();
+      [...cg.children].forEach((col, i) => {
+        if (!col.style.width) col.style.width = Math.round(first && first.cells[i] ? first.cells[i].getBoundingClientRect().width : TBL_COL_W) + 'px';
+      });
+      syncTableWidth(tbl);
+      return [...cg.children];
+    }
+    function syncTableWidth(tbl) {
+      const cg = tbl.querySelector(':scope > colgroup');
+      if (!cg) return;
+      tbl.style.width = [...cg.children].reduce((a, c) => a + (parseFloat(c.style.width) || TBL_COL_W), 0) + 'px';
+    }
+    function tableCmd(action) {
+      const r = rangeIn(ed);
+      const td = r && closest(r.startContainer, 'td,th', ed);
+      if (!td) return;
+      const tr = td.parentNode, tbl = td.closest('table'), ci = td.cellIndex;
+      const cols = ensureCols(tbl);
+      const emptyRow = () => { const nr = document.createElement('tr'); for (let i = 0; i < cols.length; i++) nr.insertCell().innerHTML = '<br>'; return nr; };
+      const removeTable = () => { const nl = newLine(); tbl.replaceWith(nl); caretTo(nl); };
+      if (action === 'rowAbove') { const nr = emptyRow(); tr.before(nr); caretTo(nr.cells[ci] || nr.cells[0]); }
+      else if (action === 'rowBelow') { const nr = emptyRow(); tr.after(nr); caretTo(nr.cells[ci] || nr.cells[0]); }
+      else if (action === 'colLeft' || action === 'colRight') {
+        const at = action === 'colLeft' ? ci : ci + 1;
+        [...tbl.rows].forEach(row => { const c = row.insertCell(Math.min(at, row.cells.length)); c.innerHTML = '<br>'; });
+        const col = document.createElement('col');
+        col.style.width = TBL_COL_W + 'px';
+        const cg = tbl.querySelector(':scope > colgroup');
+        cg.insertBefore(col, cg.children[at] || null);
+        syncTableWidth(tbl);
+        caretTo(tr.cells[at]);
+      }
+      else if (action === 'delRow') {
+        if (tbl.rows.length === 1) removeTable();
+        else { const to = tr.nextElementSibling || tr.previousElementSibling; tr.remove(); caretTo(to.cells[Math.min(ci, to.cells.length - 1)]); }
+      }
+      else if (action === 'delCol') {
+        if (cols.length === 1) removeTable();
+        else {
+          [...tbl.rows].forEach(row => { if (row.cells[ci]) row.deleteCell(ci); });
+          cols[ci].remove();
+          syncTableWidth(tbl);
+          caretTo(tr.cells[Math.min(ci, tr.cells.length - 1)]);
+        }
+      }
+      else if (action === 'delTable') removeTable();
+      else if (action === 'fitWidth' || action === 'evenCols') {
+        // pielāgot lapas platumam (proporcionāli) / visas kolonnas vienādas
+        const total = action === 'fitWidth' ? Math.max(200, ed.clientWidth - 24) : cols.reduce((a, c) => a + parseFloat(c.style.width), 0);
+        const sum = cols.reduce((a, c) => a + parseFloat(c.style.width), 0) || 1;
+        cols.forEach(c => { c.style.width = Math.round(action === 'fitWidth' ? parseFloat(c.style.width) * total / sum : total / cols.length) + 'px'; });
+        syncTableWidth(tbl);
+      }
+      else if (action === 'resetHeights') [...tbl.rows].forEach(row => row.style.removeProperty('height'));
+      changed();
+    }
+    // šūnu robežu vilkšana: labā mala – kolonnas platums, apakšējā – rindas augstums,
+    // pēdējās šūnas apakšējais labais stūris – visa tabula
+    const EDGE = 5;
+    let tblDrag = null;
+    function cellAt(e) {
+      let td = e.target.closest && e.target.closest('td,th');
+      if (!td) {
+        const el = document.elementFromPoint(e.clientX - EDGE, e.clientY - EDGE);
+        td = el && el.closest && el.closest('td,th');
+      }
+      return td && ed.contains(td) ? td : null;
+    }
+    function edgeAt(e) {
+      const td = cellAt(e);
+      if (!td) return null;
+      const r = td.getBoundingClientRect();
+      const right = Math.abs(r.right - e.clientX) <= EDGE, bottom = Math.abs(r.bottom - e.clientY) <= EDGE;
+      if (!right && !bottom) return null;
+      const tbl = td.closest('table');
+      const lastRow = tbl.rows[tbl.rows.length - 1];
+      const corner = right && bottom && td.parentNode === lastRow && td === lastRow.cells[lastRow.cells.length - 1];
+      return { td, tbl, kind: corner ? 'all' : right ? 'col' : 'row' };
+    }
+    const CURSOR = { col: 'col-resize', row: 'row-resize', all: 'nwse-resize' };
+    ed.addEventListener('mousemove', e => {
+      if (tblDrag) return;
+      const h = edgeAt(e);
+      ed.style.cursor = h ? CURSOR[h.kind] : '';
+    });
+    ed.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      const h = edgeAt(e);
+      if (!h) return;
+      e.preventDefault();
+      const cols = ensureCols(h.tbl);
+      tblDrag = Object.assign(h, {
+        x: e.clientX, y: e.clientY,
+        ci: h.td.cellIndex,
+        colW: cols.map(c => parseFloat(c.style.width)),
+        rowH: [...h.tbl.rows].map(r => r.getBoundingClientRect().height),
+        tr: h.td.parentNode
+      });
+      document.body.style.cursor = CURSOR[h.kind];
+      h.tbl.classList.add('resizing');
+    }, true);
+    document.addEventListener('mousemove', e => {
+      if (!tblDrag) return;
+      const d = tblDrag, dx = e.clientX - d.x, dy = e.clientY - d.y;
+      const cols = [...d.tbl.querySelector(':scope > colgroup').children];
+      if (d.kind === 'col') cols[d.ci].style.width = Math.max(30, d.colW[d.ci] + dx) + 'px';
+      else if (d.kind === 'row') d.tr.style.height = Math.max(20, d.rowH[d.tr.rowIndex] + dy) + 'px';
+      else {
+        const W = d.colW.reduce((a, b) => a + b, 0), H = d.rowH.reduce((a, b) => a + b, 0);
+        const kx = Math.max(0.2, (W + dx) / W), ky = Math.max(0.2, (H + dy) / H);
+        cols.forEach((c, i) => { c.style.width = Math.max(30, Math.round(d.colW[i] * kx)) + 'px'; });
+        if (Math.abs(dy) > 2) [...d.tbl.rows].forEach((r, i) => { r.style.height = Math.max(20, Math.round(d.rowH[i] * ky)) + 'px'; });
+      }
+      syncTableWidth(d.tbl);
+      scheduleGutter();
+    });
+    document.addEventListener('mouseup', () => {
+      if (!tblDrag) return;
+      tblDrag.tbl.classList.remove('resizing');
+      tblDrag = null;
+      document.body.style.cursor = '';
+      changed();
+    });
+    // Tab / Shift+Tab – nākamā / iepriekšējā šūna (pēdējā šūnā Tab pievieno rindu)
+    function tableTab(td, back) {
+      const tbl = td.closest('table');
+      const cells = [...tbl.querySelectorAll('td,th')].filter(c => c.closest('table') === tbl);
+      const i = cells.indexOf(td);
+      let to = cells[i + (back ? -1 : 1)];
+      if (!to && !back) {
+        const nr = document.createElement('tr');
+        for (let k = 0; k < td.parentNode.cells.length; k++) nr.insertCell().innerHTML = '<br>';
+        tbl.tBodies[0].appendChild(nr);
+        to = nr.cells[0];
+        changed();
+      }
+      if (to) {
+        const rr = document.createRange();
+        rr.selectNodeContents(to);
+        const s = sel(); s.removeAllRanges(); s.addRange(rr);
+      }
+    }
+
+    /* ---------- rindu operācijas: Ctrl+D dublē, Ctrl+Shift+↑/↓ pārvieto ---------- */
+    function unitOf(node) {
+      if (node === ed) return null;
+      return closest(node, 'li', ed) || closest(node, 'tr', ed) || topLevel(node, ed);
+    }
+    function preText(el) {
+      const c = el.cloneNode(true);
+      c.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+      c.querySelectorAll('div').forEach(d => d.before('\n'));
+      return c.textContent;
+    }
+    function preLineOp(pre, r, op) {
+      let text = preText(pre);
+      const trail = text.endsWith('\n') && text.length > 1;
+      if (trail) text = text.slice(0, -1);
+      const beforeFrag = document.createElement('div');
+      beforeFrag.appendChild(textBefore(pre, r).cloneContents());
+      const before = preText(beforeFrag);
+      const lines = text.split('\n');
+      let li = (before.match(/\n/g) || []).length;
+      const col = before.length - before.lastIndexOf('\n') - 1;
+      if (li >= lines.length) li = lines.length - 1;
+      if (op === 'dup') lines.splice(li, 0, lines[li]);
+      else if (op === 'up') { if (li === 0) return; [lines[li - 1], lines[li]] = [lines[li], lines[li - 1]]; li--; }
+      else { if (li >= lines.length - 1) return; [lines[li + 1], lines[li]] = [lines[li], lines[li + 1]]; li++; }
+      pre.textContent = lines.join('\n') + (trail ? '\n' : '');
+      const off = lines.slice(0, li).reduce((a, l) => a + l.length + 1, 0) + Math.min(col, lines[li].length);
+      const tn = pre.firstChild;
+      const nr = document.createRange();
+      nr.setStart(tn || pre, tn ? Math.min(off, tn.length) : 0);
+      nr.collapse(true);
+      const s = sel(); s.removeAllRanges(); s.addRange(nr);
+      changed();
+    }
+    function lineOp(op) {
+      const r = rangeIn(ed);
+      if (!r) return;
+      const pre = closest(r.startContainer, 'pre', ed);
+      if (pre) return preLineOp(pre, r, op);
+      let a = unitOf(r.startContainer), b = unitOf(r.endContainer);
+      if (!a || a.nodeType !== 1) return;
+      if (!b || b.parentNode !== a.parentNode) b = a;
+      if (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING) [a, b] = [b, a];
+      const els = [];
+      for (let n = a; n; n = n.nextElementSibling) { els.push(n); if (n === b) break; }
+      if (op === 'dup') {
+        let last = b;
+        els.forEach(el => {
+          const c = el.cloneNode(true);
+          c.removeAttribute('data-copied');
+          c.querySelectorAll('[data-copied]').forEach(x => x.removeAttribute('data-copied'));
+          last.after(c);
+          last = c;
+        });
+      } else if (op === 'up') {
+        const prev = a.previousElementSibling;
+        if (!prev) return;
+        b.after(prev);           // kaimiņu pārceļam – kursors paliek savā vietā
+      } else {
+        const next = b.nextElementSibling;
+        if (!next) return;
+        a.before(next);
+      }
+      normalize(false);
+      changed();
+      const fr = rangeIn(ed);
+      const node = fr && (fr.startContainer.nodeType === 3 ? fr.startContainer.parentNode : fr.startContainer);
+      if (node && node.scrollIntoView) node.scrollIntoView({ block: 'nearest' });
     }
 
     /* ---------- attēli ---------- */
@@ -601,12 +856,38 @@ const Editor = (() => {
         markCopied(marks);
       } else opts.onCopied();
       if (inPre) return; // kods – tikai teksts (pārlūks pats)
+      // numurētiem sarakstiem saglabājam īstos numurus (arī, ja kopē no saraksta vidus)
+      const numbered = [];
+      ed.querySelectorAll('ol').forEach(ol => {
+        if (!r.intersectsNode(ol)) return;
+        let n = +(ol.getAttribute('start') || 1);
+        for (const li of ol.children) if (li.tagName === 'LI') { li.dataset.npn = n++; numbered.push(li); }
+      });
       const div = document.createElement('div');
       div.appendChild(r.cloneContents());
+      // ja atlase sākas/beidzas saraksta iekšienē, fragmentam trūkst paša saraksta – ietinam to atpakaļ
+      const multi = [...div.childNodes].some(n => n.nodeType === 1 && /^(LI|OL|UL|DIV|P|H\d|TR|TBODY)$/.test(n.tagName));
+      if (multi) {
+        let anc = r.commonAncestorContainer;
+        if (anc.nodeType === 3) anc = anc.parentNode;
+        for (let n = anc; n && n !== ed; n = n.parentNode) {
+          if (n.nodeType !== 1 || !n.matches('ul,ol,li')) continue;
+          const w = n.cloneNode(false);
+          while (div.firstChild) w.appendChild(div.firstChild);
+          div.appendChild(w);
+        }
+      }
+      numbered.forEach(li => li.removeAttribute('data-npn'));
+      div.querySelectorAll('ol').forEach(ol => {
+        const f = ol.querySelector(':scope > li[data-npn]');
+        if (f && +f.dataset.npn !== 1) ol.setAttribute('start', f.dataset.npn);
+      });
+      div.querySelectorAll('[data-npn]').forEach(x => x.removeAttribute('data-npn'));
       div.querySelectorAll('.arming').forEach(x => x.classList.remove('arming'));
       div.querySelectorAll('[data-copied]').forEach(x => { x.removeAttribute('data-copied'); x.removeAttribute('title'); });
       e.clipboardData.setData('text/html', MARK + div.innerHTML);
-      e.clipboardData.setData('text/plain', s.toString());
+      // teksts ar numuriem / punktiem (WhatsApp, čats u.c.)
+      e.clipboardData.setData('text/plain', Exporter.nodesToText([...div.childNodes]).replace(/\s+$/, '') || s.toString());
       e.preventDefault();
       if (cut) { exec('delete'); }
     }
@@ -666,6 +947,8 @@ const Editor = (() => {
         if (e.shiftKey && k === 'KeyK') { e.preventDefault(); insertCblock('code'); return; }
         if (e.shiftKey && k === 'KeyM') { e.preventDefault(); insertCblock('cmd'); return; }
         if (e.key === 'Enter' && pre) { e.preventDefault(); leaveCblock(pre, true); return; }
+        if (!e.shiftKey && k === 'KeyD') { e.preventDefault(); lineOp('dup'); return; }
+        if (e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); lineOp(e.key === 'ArrowUp' ? 'up' : 'down'); return; }
       }
 
       if (pre) {
@@ -699,6 +982,8 @@ const Editor = (() => {
         return;
       }
 
+      const cell = r ? closest(r.startContainer, 'td,th', ed) : null;
+      if (e.key === 'Tab' && cell && !currentLi()) { e.preventDefault(); tableTab(cell, e.shiftKey); return; }
       if (e.key === 'Tab') {
         e.preventDefault();
         if (currentLi()) exec(e.shiftKey ? 'outdent' : 'indent');
@@ -749,6 +1034,9 @@ const Editor = (() => {
       },
       insertCblock,
       insertImageFile,
+      insertTable,
+      tableCmd,
+      inTable() { const r = rangeIn(ed); return !!(r && closest(r.startContainer, 'td,th', ed)); },
       clearCopied() {
         ed.querySelectorAll('[data-copied]').forEach(x => { x.removeAttribute('data-copied'); x.removeAttribute('title'); });
         changed();

@@ -123,6 +123,8 @@ body.mode-nb .home-only { display: none !important; }
   border: 1px solid var(--line); background: var(--bg); outline: none; font-size: 12.5px;
 }
 body.mode-nb .search input { padding-right: 104px; }
+.search.has-q input { padding-right: 30px; }
+body.mode-nb .search.has-q input { padding-right: 128px; }
 .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .search input::-webkit-search-cancel-button { display: none; }
 .search .fcount { position: absolute; right: 56px; font-size: 11px; color: var(--text-3); }
@@ -511,3 +513,41 @@ body.mode-nb .search input { padding-right: 104px; }
 .about-list a { color: var(--accent); text-decoration: none; }
 .about-list a:hover { text-decoration: underline; }
 .about-small { margin-top: 14px; font-size: 11px; color: var(--text-3); }
+
+/* ================= meklētājs: X un “apturēts” stāvoklis ================= */
+.search .f-clear { position: absolute; right: 5px; width: 20px; height: 20px; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); display: none; place-items: center; padding: 0; }
+.search .f-clear:hover { background: var(--bg-3); color: var(--text); }
+.search .f-clear svg { width: 12px; height: 12px; }
+.search.has-q .f-clear { display: grid; }
+body.mode-nb .search .f-clear { right: 54px; }
+body.mode-nb .search.has-q .fcount { right: 78px; }
+.search.off input { color: var(--text-3); font-style: italic; }
+
+/* ================= jauna versija – pulsējoša ikona ================= */
+.upd-btn { color: var(--accent); }
+.upd-btn svg { animation: upd-pulse 1.8s ease-in-out infinite; }
+@keyframes upd-pulse { 0%, 100% { opacity: 1; transform: translateY(0); } 50% { opacity: .45; transform: translateY(1.5px); } }
+.upd-notes { margin: 10px 0 4px; padding: 8px 10px; max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: 12px; color: var(--text-2); background: var(--bg-2); border: 1px solid var(--line); border-radius: 7px; }
+.upd-links a { color: var(--accent); font-size: 12.5px; }
+.about-upd { margin: 14px auto 0; max-width: 340px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--text-2); text-align: left; }
+.about-upd label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.about-upd .btn { padding: 4px 10px; font-size: 12px; }
+
+/* ================= tabulas ================= */
+.editor table { border-collapse: collapse; table-layout: fixed; margin: .35em 0; max-width: none; }
+.editor td, .editor th { border: 1px solid var(--line); padding: 3px 7px; vertical-align: top; word-break: break-word; min-width: 30px; }
+.editor tr:first-child td { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.editor table.resizing { user-select: none; }
+.editor table.resizing td { border-color: var(--accent); }
+.tbl-pick { padding: 8px; }
+.tbl-pick .tp-grid { display: grid; grid-template-columns: repeat(8, 16px); gap: 3px; }
+.tbl-pick .tp-grid i { width: 16px; height: 16px; border: 1px solid var(--line); border-radius: 3px; background: var(--bg); cursor: pointer; }
+.tbl-pick .tp-grid i.on { background: var(--accent-soft); border-color: var(--accent); }
+.tbl-pick .tp-lbl { text-align: center; font-size: 11.5px; color: var(--text-2); margin-top: 6px; }
+
+/* ================= faila ievilkšana ================= */
+body.file-drag::after {
+  content: attr(data-drop); position: fixed; inset: 46px 12px 12px; z-index: 50; pointer-events: none;
+  display: grid; place-items: center; font-size: 15px; font-weight: 600; color: var(--accent);
+  border: 2px dashed var(--accent); border-radius: 14px; background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
