@@ -75,6 +75,43 @@ fn delete_notebook(app: AppHandle, id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Sūtījumi no Brauzer pārlūka: %LOCALAPPDATA%\JKapps\Note+\inbox\<id>.json (+ <id>.<ext> attēlam).
+/// Atdod tos (attēlu kā data: URL) un izdzēš no mapes. `.tmp` faili vēl tiek rakstīti – tos neaiztiek.
+#[tauri::command]
+fn take_inbox(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    let dir = data_root(&app)?.join("inbox");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("json"))
+        .collect();
+    files.sort();
+    let mut out = Vec::new();
+    for p in files.into_iter().take(50) {
+        let Ok(text) = fs::read_to_string(&p) else { continue };
+        let mut v: serde_json::Value = match serde_json::from_str(&text) {
+            Ok(v) => v,
+            Err(_) => { let _ = fs::remove_file(&p); continue; }
+        };
+        if let Some(file) = v.get("file").and_then(|f| f.as_str()).map(String::from) {
+            let ok = !file.is_empty() && file.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !file.contains("..");
+            if ok {
+                let img = dir.join(&file);
+                if let Ok(bytes) = fs::read(&img) {
+                    let ext = file.rsplit('.').next().unwrap_or("png").to_ascii_lowercase();
+                    let mime = match ext.as_str() { "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "svg" => "image/svg+xml", "avif" => "image/avif", _ => "image/png" };
+                    v["dataUrl"] = serde_json::Value::String(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+                }
+                let _ = fs::remove_file(&img);
+            }
+        }
+        let _ = fs::remove_file(&p);
+        out.push(v);
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 fn data_dir(app: AppHandle) -> Result<String, String> {
     Ok(notebooks_dir(&app)?.to_string_lossy().to_string())
@@ -474,6 +511,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_notebooks,
+            take_inbox,
             save_notebook,
             delete_notebook,
             data_dir,

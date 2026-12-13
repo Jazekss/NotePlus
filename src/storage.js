@@ -28,6 +28,12 @@ const Store = (() => {
     localStorage.removeItem(LS + id);
   }
 
+  /** Sūtījumi no Brauzer pārlūka (tikai Tauri) */
+  async function takeInbox() {
+    if (tauri) return await tauri.invoke('take_inbox');
+    return [];
+  }
+
   async function dataDir() {
     if (tauri) return await tauri.invoke('data_dir');
     return 'localStorage (pārlūka režīms)';
@@ -70,7 +76,7 @@ const Store = (() => {
 
   const win = window.__TAURI__ && window.__TAURI__.window ? window.__TAURI__.window.getCurrentWindow() : null;
 
-  return { list, save, remove, dataDir, loadMeta, saveMeta, exportFile, backup, win, isTauri: !!tauri };
+  return { list, save, remove, takeInbox, dataDir, loadMeta, saveMeta, exportFile, backup, win, isTauri: !!tauri };
 })();
 
 function uid() {

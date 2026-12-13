@@ -1439,7 +1439,44 @@
   setInterval(() => { if (!current) renderHome(); }, 60e3);
 
   applyLang();
+  /* ================= sūtījumi no Brauzer ================= */
+  let inboxBusy = false;
+  async function checkInbox() {
+    if (inboxBusy || !metaReady || !Store.isTauri) return;
+    inboxBusy = true;
+    try {
+      const items = await Store.takeInbox();
+      if (!items.length) return;
+      let nb = notebooks.find(n => n.fromBrauzer);
+      if (!nb) {
+        nb = {
+          id: uid(), title: 'Brauzer', color: CARD_COLORS[notebooks.length % CARD_COLORS.length], logo: null,
+          created: Date.now(), updated: Date.now(), lastCopied: 0, category: null, fromBrauzer: true, tabs: []
+        };
+        notebooks.push(nb);
+      }
+      for (const it of items) {
+        const parts = [];
+        if (it.text) parts.push(String(it.text).trim().split(/\n{2,}/).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join(''));
+        if (it.dataUrl) parts.push(`<p><img src="${it.dataUrl}" alt=""></p>`);
+        const link = it.url || it.pageUrl;
+        if (link && /^https?:/i.test(link)) parts.push(`<p><a href="${esc(link)}">${esc(link)}</a></p>`);
+        const title = String(it.title || it.text || link || 'Brauzer').trim().slice(0, 40) || 'Brauzer';
+        nb.tabs.push({ id: uid(), title, html: parts.join(''), lastCopied: 0 });
+      }
+      if (!nb.activeTab || !nb.tabs.some(x => x.id === nb.activeTab)) nb.activeTab = nb.tabs[0].id;
+      nb.updated = Date.now();
+      if (current === nb) { renderTabs(); scheduleSave(); }
+      else { await persist(nb); if (!current) renderHome(); }
+      toast(t('inboxAdded', items.length));
+    } catch (e) { console.warn('inbox', e); }
+    finally { inboxBusy = false; }
+  }
+
   loadAll().then(async () => {
+    checkInbox();
+    setInterval(checkInbox, 4000);
+    window.addEventListener('focus', checkInbox);
     await offerRestoreIfEmpty();
     autoBackup();                              // startā – iepriekšējās sesijas stāvoklis
     setInterval(autoBackup, 20 * 60 * 1000);   // un ik pēc 20 min (tikai, ja kas mainījies)
