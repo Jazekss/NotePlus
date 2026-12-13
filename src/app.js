@@ -1441,6 +1441,27 @@
   applyLang();
   /* ================= sūtījumi no Brauzer ================= */
   let inboxBusy = false;
+  /** Brauzer sūta tikai p, br, img (data:) un saites – viss pārējais tiek izmests */
+  function cleanInboxHtml(html) {
+    const doc = new DOMParser().parseFromString(String(html), 'text/html');
+    const out = [];
+    const walk = (node, into) => {
+      for (const n of [...node.childNodes]) {
+        if (n.nodeType === 3) { into.push(esc(n.nodeValue)); continue; }
+        if (n.nodeType !== 1) continue;
+        const tag = n.tagName;
+        if (tag === 'BR') into.push('<br>');
+        else if (tag === 'IMG') { const src = n.getAttribute('src') || ''; if (/^data:image\/(png|jpe?g|gif|webp|avif|bmp|svg\+xml);base64,/i.test(src)) into.push(`<img src="${src}" alt="">`); }
+        else if (tag === 'A') { const href = n.getAttribute('href') || ''; const inner = []; walk(n, inner); into.push(/^https?:/i.test(href) ? `<a href="${esc(href)}">${inner.join('')}</a>` : inner.join('')); }
+        else if (tag === 'P') { const inner = []; walk(n, inner); out.push(`<p>${inner.join('')}</p>`); }
+        else walk(n, into);
+      }
+    };
+    const loose = [];
+    walk(doc.body, loose);
+    if (loose.join('').trim()) out.push(`<p>${loose.join('')}</p>`);
+    return out.join('');
+  }
   async function checkInbox() {
     if (inboxBusy || !metaReady || !Store.isTauri) return;
     inboxBusy = true;
@@ -1450,21 +1471,26 @@
       let nb = notebooks.find(n => n.fromBrauzer);
       if (!nb) {
         nb = {
-          id: uid(), title: 'Brauzer', color: CARD_COLORS[notebooks.length % CARD_COLORS.length], logo: null,
+          id: uid(), title: 'Brauzer', color: CARD_COLORS[notebooks.length % CARD_COLORS.length], logo: 'brauzer.svg',
           created: Date.now(), updated: Date.now(), lastCopied: 0, category: null, fromBrauzer: true, tabs: []
         };
         notebooks.push(nb);
       }
+      if (!nb.logo) nb.logo = 'brauzer.svg';
+      const added = [];
       for (const it of items) {
         const parts = [];
-        if (it.text) parts.push(String(it.text).trim().split(/\n{2,}/).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join(''));
+        if (it.html) parts.push(cleanInboxHtml(it.html));
+        else if (it.text) parts.push(String(it.text).trim().split(/\n{2,}/).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join(''));
         if (it.dataUrl) parts.push(`<p><img src="${it.dataUrl}" alt=""></p>`);
         const link = it.url || it.pageUrl;
         if (link && /^https?:/i.test(link)) parts.push(`<p><a href="${esc(link)}">${esc(link)}</a></p>`);
         const title = String(it.title || it.text || link || 'Brauzer').trim().slice(0, 40) || 'Brauzer';
-        nb.tabs.push({ id: uid(), title, html: parts.join(''), lastCopied: 0 });
+        added.push({ id: uid(), title, html: parts.join(''), lastCopied: 0 });
       }
-      if (!nb.activeTab || !nb.tabs.some(x => x.id === nb.activeTab)) nb.activeTab = nb.tabs[0].id;
+      // jaunākais vienmēr pirmais
+      nb.tabs.unshift(...added.reverse());
+      if (current !== nb) nb.activeTab = nb.tabs[0].id; // atvērtā piezīmē neaiztiek redaktora cilni
       nb.updated = Date.now();
       if (current === nb) { renderTabs(); scheduleSave(); }
       else { await persist(nb); if (!current) renderHome(); }
