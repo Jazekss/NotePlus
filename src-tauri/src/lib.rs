@@ -436,6 +436,102 @@ async fn download_update(app: AppHandle, url: String) -> Result<(), String> {
     Ok(())
 }
 
+/* ================= “Kopēt ar attēliem” ================= */
+/// Windows starpliktuvē ieliek: tekstu, HTML (attēli kā file:/// saites) un attēlus kā failus (CF_HDROP),
+/// lai tos var ielīmēt Claude Desktop, WhatsApp, e-pastā, Word u.c.
+#[tauri::command]
+fn copy_rich(text: String, html: String, images: Vec<String>) -> Result<usize, String> {
+    let dir = std::env::temp_dir().join("Note+").join("clip");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut html = html;
+    let mut files: Vec<PathBuf> = Vec::new();
+    for (i, url) in images.iter().enumerate() {
+        let Some(rest) = url.strip_prefix("data:") else { continue };
+        let Some((head, b64)) = rest.split_once(',') else { continue };
+        if !head.ends_with(";base64") { continue; }
+        let ext = match head.split(';').next().unwrap_or("") {
+            "image/jpeg" => "jpg", "image/gif" => "gif", "image/webp" => "webp", "image/svg+xml" => "svg", "image/bmp" => "bmp", _ => "png",
+        };
+        let Ok(bytes) = STANDARD.decode(b64) else { continue };
+        let path = dir.join(format!("Note+_{:02}.{ext}", i + 1));
+        fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        let file_url = format!("file:///{}", path.to_string_lossy().replace('\\', "/").replace(' ', "%20"));
+        html = html.replace(url.as_str(), &file_url);
+        files.push(path);
+    }
+    clip::set(&text, &html, &files)?;
+    Ok(files.len())
+}
+
+#[cfg(windows)]
+mod clip {
+    use std::path::PathBuf;
+    use windows_sys::Win32::Foundation::{GlobalFree, POINT};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows_sys::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT};
+    use windows_sys::Win32::UI::Shell::DROPFILES;
+
+    fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
+
+    unsafe fn put(fmt: u32, bytes: &[u8]) -> Result<(), String> {
+        let h = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1));
+        if h.is_null() { return Err("GlobalAlloc".into()); }
+        let p = GlobalLock(h) as *mut u8;
+        if p.is_null() { GlobalFree(h); return Err("GlobalLock".into()); }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
+        GlobalUnlock(h);
+        if SetClipboardData(fmt, h).is_null() { GlobalFree(h); return Err("SetClipboardData".into()); }
+        Ok(())
+    }
+
+    /// CF_HTML formāts (baitu nobīdes UTF-8)
+    fn cf_html(fragment: &str) -> Vec<u8> {
+        let pre = "<html><body><!--StartFragment-->";
+        let post = "<!--EndFragment--></body></html>";
+        let head_len = "Version:0.9\r\nStartHTML:0000000000\r\nEndHTML:0000000000\r\nStartFragment:0000000000\r\nEndFragment:0000000000\r\n".len();
+        let start_frag = head_len + pre.len();
+        let end_frag = start_frag + fragment.len();
+        let end_html = end_frag + post.len();
+        format!("Version:0.9\r\nStartHTML:{head_len:010}\r\nEndHTML:{end_html:010}\r\nStartFragment:{start_frag:010}\r\nEndFragment:{end_frag:010}\r\n{pre}{fragment}{post}").into_bytes()
+    }
+
+    pub fn set(text: &str, html: &str, files: &[PathBuf]) -> Result<(), String> {
+        unsafe {
+            let mut open = false;
+            for _ in 0..20 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 { open = true; break; }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            if !open { return Err("Starpliktuve ir aizņemta".into()); }
+            EmptyClipboard();
+            let r = (|| {
+                let t: Vec<u8> = wide(text).iter().flat_map(|c| c.to_le_bytes()).collect();
+                put(CF_UNICODETEXT as u32, &t)?;
+                let fmt = RegisterClipboardFormatW(wide("HTML Format").as_ptr());
+                if fmt != 0 { put(fmt, &cf_html(html))?; }
+                if !files.is_empty() {
+                    let mut list: Vec<u16> = Vec::new();
+                    for f in files { list.extend(wide(&f.to_string_lossy())); }
+                    list.push(0);
+                    let df = DROPFILES { pFiles: std::mem::size_of::<DROPFILES>() as u32, pt: POINT { x: 0, y: 0 }, fNC: 0, fWide: 1 };
+                    let mut bytes = std::slice::from_raw_parts(&df as *const DROPFILES as *const u8, std::mem::size_of::<DROPFILES>()).to_vec();
+                    bytes.extend(list.iter().flat_map(|c| c.to_le_bytes()));
+                    put(CF_HDROP as u32, &bytes)?;
+                }
+                Ok(())
+            })();
+            CloseClipboard();
+            r
+        }
+    }
+}
+#[cfg(not(windows))]
+mod clip {
+    pub fn set(_t: &str, _h: &str, _f: &[std::path::PathBuf]) -> Result<(), String> { Err("Tikai Windows".into()) }
+}
+
 #[derive(Deserialize)]
 struct ExportImage {
     name: String,
@@ -500,7 +596,7 @@ pub fn run() {
             tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                 .title("Note+")
                 .inner_size(1280.0, 820.0)
-                .min_inner_size(640.0, 480.0)
+                .min_inner_size(760.0, 520.0)
                 .decorations(false)
                 .shadow(true)
                 .disable_drag_drop_handler()
@@ -523,7 +619,8 @@ pub fn run() {
             restore_backup,
             open_backups_dir,
             open_url,
-            download_update
+            download_update,
+            copy_rich
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -7,6 +7,9 @@
     'rgba(151,117,250,.35)', 'rgba(240,101,149,.35)', 'rgba(134,142,150,.3)', 'rgba(250,176,5,.6)', 'rgba(116,192,252,.55)', 'rgba(140,233,154,.55)'];
   const VIEWS = ['list', 'small', 'medium', 'large'];
   const ICON = {
+    imgL: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="8" rx="1"/><path d="M14 6h7M14 10h7M3 17h18M3 21h12"/></svg>',
+    imgR: '<svg viewBox="0 0 24 24"><rect x="13" y="5" width="8" height="8" rx="1"/><path d="M3 6h7M3 10h7M3 17h18M3 21h12"/></svg>',
+    cut: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>',
     edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
     img: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg>',
     x: '<svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
@@ -47,7 +50,7 @@
   /* ================= iestatījumi ================= */
   /* Iestatījumi glabājas gan localStorage (ātrai startēšanai), gan meta.json → prefs
    * (lai tie nonāk rezerves kopijās un nepazūd kopā ar WebView datiem). */
-  const PREF_KEYS = ['theme', 'font', 'zoom', 'view', 'sort', 'lang', 'updAuto', 'updSeen'];
+  const PREF_KEYS = ['theme', 'font', 'zoom', 'view', 'sort', 'lang', 'updAuto', 'updSeen', 'appMode'];
   let metaReady = false, prefTimer = 0;
   const pref = {
     get(k, d) { try { return localStorage.getItem('np_' + k) ?? d; } catch (e) { return d; } },
@@ -77,6 +80,8 @@
       applyView();
       $('sortSel').value = pref.get('sort', 'updated');
       applyLang();
+      appMode = pref.get('appMode', 'projects') === 'notes' ? 'notes' : 'projects';
+      paintModeSwitch();
     } else {
       // Pirmā reize: esošos iestatījumus ierakstām failā
       meta.prefs = {};
@@ -377,6 +382,7 @@
       const n = await Store.backup.restore(b.name);
       metaReady = false;
       await loadAll();
+      if (appMode === 'notes') setAppMode('notes', true);
       toast(t('restored', t('notes', n)));
     } catch (e) { toast(t('restoreFailed', e)); }
   }
@@ -419,6 +425,7 @@
       const n = await Store.backup.restore(b.name);
       metaReady = false;
       await loadAll();
+      if (appMode === 'notes') setAppMode('notes', true);
       toast(t('restored', t('notes', n)));
     } catch (e) { toast(t('restoreFailed', e)); }
   }
@@ -429,7 +436,7 @@
   function renderHome() {
     const q = current ? '' : activeQuery().trim().toLowerCase();
     const sort = $('sortSel').value;
-    let list = notebooks.slice();
+    let list = notebooks.filter(nb => !isNotesNb(nb));
     if (q) {
       list = list.filter(nb => (nb.title || '').toLowerCase().includes(q) ||
         nb.tabs.some(tb => (tb.title || '').toLowerCase().includes(q) || plainText(tb.html, 1e6).toLowerCase().includes(q)));
@@ -487,7 +494,7 @@
     });
     if (q && !list.length) box.innerHTML = `<div class="empty-state">${t('noResults', esc(q))}</div>`;
     box.scrollTop = scroll;
-    $('countLbl').textContent = t('notes', notebooks.length);
+    $('countLbl').textContent = t('notes', notebooks.filter(nb => !isNotesNb(nb)).length);
   }
 
   function cardEl(nb) {
@@ -651,7 +658,7 @@
 
   /* ================= PIEZĪME ================= */
   function setMode(nb) {
-    document.body.className = nb ? 'mode-nb' : 'mode-home';
+    document.body.className = (nb ? 'mode-nb' : 'mode-home') + (appMode === 'notes' ? ' app-notes' : '');
     $('search').value = '';
     $('search').placeholder = t(nb ? 'searchTab' : 'searchHome');
     $('fCount').textContent = '';
@@ -685,7 +692,53 @@
     if (!silent && !current) renderHome();
     return nb;
   }
-  $('backBtn').onclick = () => closeNotebook();
+  $('backBtn').onclick = () => goBack();
+  function goBack() { if (appMode !== 'notes') closeNotebook(); }
+
+  /* ================= REŽĪMS: Piezīmes ⇄ Projekti ================= */
+  const NOTES_ID = 'np-notes';
+  const isNotesNb = nb => nb && (nb.kind === 'notes' || nb.id === NOTES_ID);
+  let appMode = pref.get('appMode', 'projects') === 'notes' ? 'notes' : 'projects';
+  function notesNotebook() {
+    let nb = notebooks.find(isNotesNb);
+    if (!nb) {
+      nb = {
+        id: NOTES_ID, kind: 'notes', title: t('modeNotes'), color: CARD_COLORS[0], logo: null,
+        created: Date.now(), updated: Date.now(), lastCopied: 0, category: null,
+        tabs: [{ id: uid(), title: t('defaultTab'), html: '' }]
+      };
+      nb.activeTab = nb.tabs[0].id;
+      notebooks.push(nb);
+      persist(nb);
+    }
+    return nb;
+  }
+  function paintModeSwitch() {
+    document.querySelectorAll('.mode-sw').forEach(sw => {
+      sw.classList.toggle('on', appMode === 'projects');
+      sw.querySelector('button').setAttribute('aria-checked', appMode === 'projects');
+    });
+  }
+  async function setAppMode(m, init) {
+    if (m !== 'notes') m = 'projects';
+    if (!init && m === appMode) return;
+    appMode = m;
+    pref.set('appMode', m);
+    if (metaReady) { clearTimeout(prefTimer); saveMeta(); }   // režīmu saglabājam uzreiz
+    paintModeSwitch();
+    if (m === 'notes') {
+      const nb = notesNotebook();
+      if (current && current !== nb) await closeNotebook(true);
+      if (current !== nb) openNotebook(nb); else setMode(nb);
+    } else if (current) {
+      if (isNotesNb(current)) await closeNotebook(); else setMode(current);
+    } else setMode(null);
+  }
+  document.querySelectorAll('.mode-sw').forEach(sw => {
+    sw.querySelector('button').onclick = () => setAppMode(appMode === 'notes' ? 'projects' : 'notes');
+    sw.querySelectorAll('[data-m]').forEach(l => l.onclick = () => setAppMode(l.dataset.m));
+  });
+  paintModeSwitch();
 
   function renderNbHead() {
     const nb = current;
@@ -1056,9 +1109,57 @@
     });
   })();
 
-  /* tabulas konteksta izvēlne (labais klikšķis šūnā) */
+  /* ================= Kopēt / Kopēt ar attēliem ================= */
+  async function copyWithImages() {
+    const ed = Editor.active;
+    const c = ed && ed.api.copyRich();
+    if (!c) return;
+    try {
+      if (Store.isTauri) {
+        await window.__TAURI__.core.invoke('copy_rich', { text: c.text, html: c.mark + c.html, images: c.images });
+      } else {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([c.mark + c.html], { type: 'text/html' }),
+          'text/plain': new Blob([c.text], { type: 'text/plain' })
+        })]);
+      }
+      toast(c.images.length ? t('copiedWithImages', c.images.length) : t('copiedToast'));
+    } catch (err) { toast(t('copyFailed', err)); }
+  }
+  /** Izvēlnes punkti, ja ir iezīmēts teksts redaktorā */
+  function selectionItems() {
+    const ed = Editor.active;
+    const s = getSelection();
+    if (!ed || !s.rangeCount || s.isCollapsed) return [];
+    const r = s.getRangeAt(0);
+    const box = ed.el || document.querySelector('.page.active .editor');
+    if (!box || !box.contains(r.commonAncestorContainer)) return [];
+    return [
+      { label: t('copyTextOnly'), icon: ICON.copy, action: () => document.execCommand('copy') },
+      { label: t('copyWithImages'), icon: ICON.img, action: copyWithImages },
+      { label: t('cut'), icon: ICON.cut, action: () => document.execCommand('cut') }
+    ];
+  }
+
+  /* konteksta izvēlne redaktorā: iezīmētam tekstam – kopēšana; tabulas šūnā – arī tabulas darbības */
   $('editorWrap').addEventListener('contextmenu', e => {
     const td = e.target.closest && e.target.closest('.editor td, .editor th');
+    const selItems = Editor.active && e.target.closest && e.target.closest('.editor') && !e.target.closest('pre') ? selectionItems() : [];
+    const iw = e.target.closest && e.target.closest('.editor .img-wrap');
+    if (iw && Editor.active) {
+      e.preventDefault();
+      const api = Editor.active.api, cur = iw.classList.contains('fl') ? 'fl' : iw.classList.contains('fr') ? 'fr' : '';
+      const mark = m => cur === m ? ' ✓' : '';
+      menu(e.clientX, e.clientY, [
+        { label: t('imgWrapLeft') + mark('fl'), icon: ICON.imgL, action: () => api.imgWrapMode(iw, 'fl') },
+        { label: t('imgWrapRight') + mark('fr'), icon: ICON.imgR, action: () => api.imgWrapMode(iw, 'fr') },
+        { label: t('imgWrapNone') + mark(''), icon: ICON.img, action: () => api.imgWrapMode(iw, '') },
+        '-',
+        { label: t('imgNext'), icon: ICON.down, action: () => api.lineBelowImage(iw) }
+      ]);
+      return;
+    }
+    if (!td && selItems.length) { e.preventDefault(); menu(e.clientX, e.clientY, selItems); return; }
     if (!td || !Editor.active) return;
     e.preventDefault();
     const ed = Editor.active;
@@ -1070,6 +1171,7 @@
     }
     const run = a => () => ed.api.tableCmd(a);
     menu(e.clientX, e.clientY, [
+      ...(selItems.length ? [...selItems, '-'] : []),
       { label: t('rowAbove'), icon: ICON.up, action: run('rowAbove') },
       { label: t('rowBelow'), icon: ICON.down, action: run('rowBelow') },
       { label: t('colLeft'), icon: ICON.colL, action: run('colLeft') },
@@ -1406,7 +1508,7 @@
       if (ctrl && e.code === 'KeyN') { e.preventDefault(); newNotebook(null); }
       return;
     }
-    if (ctrl && e.code === 'KeyT') { e.preventDefault(); addTab(); }
+    if (ctrl && (e.code === 'KeyT' || (appMode === 'notes' && e.code === 'KeyN'))) { e.preventDefault(); addTab(); }
     else if (ctrl && e.code === 'KeyS') { e.preventDefault(); flushSave().then(() => toast(t('saved'))); }
     else if (ctrl && (e.code === 'Equal' || e.code === 'NumpadAdd')) { e.preventDefault(); zoom += 0.1; applyZoom(true); }
     else if (ctrl && (e.code === 'Minus' || e.code === 'NumpadSubtract')) { e.preventDefault(); zoom -= 0.1; applyZoom(true); }
@@ -1418,11 +1520,11 @@
       switchTab(current.tabs[(i + (e.shiftKey ? -1 : 1) + n) % n].id);
     }
     else if (ctrl && e.shiftKey && e.code === 'KeyH') { e.preventDefault(); setColor('back', lastBack); }
-    else if (e.altKey && !e.ctrlKey && e.key === 'ArrowLeft') { e.preventDefault(); closeNotebook(); }
-    else if (e.key === 'BrowserBack') { e.preventDefault(); closeNotebook(); }
+    else if (e.altKey && !e.ctrlKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+    else if (e.key === 'BrowserBack') { e.preventDefault(); goBack(); }
     // Backspace – tikai, ja kursors nav teksta laukā / redaktorā
     else if (e.key === 'Backspace' && !ctrl && !e.altKey && !e.target.closest('input, textarea, select, [contenteditable="true"]')) {
-      e.preventDefault(); closeNotebook();
+      e.preventDefault(); goBack();
     }
   });
 
@@ -1431,7 +1533,7 @@
   ['mousedown', 'mouseup', 'auxclick'].forEach(ev => document.addEventListener(ev, e => {
     if (!isSideBtn(e)) return;
     e.preventDefault();   // neļaujam WebView pašam pārvietoties vēsturē
-    if (ev === 'mouseup' && e.button === 3 && current && $('modal').classList.contains('hidden')) closeNotebook();
+    if (ev === 'mouseup' && e.button === 3 && current && $('modal').classList.contains('hidden')) goBack();
   }));
   window.addEventListener('popstate', () => { history.pushState(null, '', location.href); });
   history.pushState(null, '', location.href);
@@ -1504,6 +1606,7 @@
     setInterval(checkInbox, 4000);
     window.addEventListener('focus', checkInbox);
     await offerRestoreIfEmpty();
+    if (appMode === 'notes' && !current) setAppMode('notes', true);
     autoBackup();                              // startā – iepriekšējās sesijas stāvoklis
     setInterval(autoBackup, 20 * 60 * 1000);   // un ik pēc 20 min (tikai, ja kas mainījies)
   });

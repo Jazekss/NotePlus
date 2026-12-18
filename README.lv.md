@@ -40,10 +40,13 @@ pnpm icons            # ikonas no _materials/AppIcons_Note+.svg
 | Teksta izmērs | Ctrl + peles ritulis, Ctrl+= / Ctrl+- , Ctrl+0 – atiestatīt |
 | Kopēt teksta bloku | pele virs bloka → poga labajā malā (bloku atdala tukša rinda vai koda bloks) |
 | Attēls | ielīmēt (Ctrl+V), ievilkt vai poga; izmēru maina labais apakšējais stūris; turi peli 1 s – lielais skats |
+| Teksts ap attēlu | tukšā rindā attēls nostājas pa kreisi, sarakstā pa labi, teksts raksta blakus; labais klikšķis uz attēla – pa kreisi / pa labi / visa rinda; poga ↵ uz attēla – turpināt zem attēla (sarakstā – jauns punkts) |
 | Tabula | rīkjoslas režģis; šūnas labā / apakšējā mala – kolonnas platums / rindas augstums; pēdējās šūnas stūris – visa tabula; labais klikšķis – rindas, kolonnas, dzēst; Tab – nākamā šūna |
 | Dublēt rindu | Ctrl+D |
 | Pārvietot rindu | Ctrl+Shift+↑ / ↓ (arī saraksta punktus, tabulas rindas, koda rindas) |
 | Kopēt ar numerāciju | parasts Ctrl+C – numuri `1.`, `a.` un `[x]` saglabājas arī WhatsApp / čatā |
+| Kopēt | Ctrl+C – tikai teksts (Note+ iekšienē attēli saglabājas); labais klikšķis → **Kopēt ar attēliem** – teksts, attēli un attēlu faili (Claude Desktop, WhatsApp, e-pasts, Word) |
+| Piezīmes ⇄ Projekti | slēdzis sākuma ekrānā: vienkārša piezīmju grāmatiņa ar cilnēm vai projektu kartiņas; izvēle tiek atcerēta |
 
 ## Navigācija
 | | |

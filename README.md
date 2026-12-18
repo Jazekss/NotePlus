@@ -10,6 +10,8 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 
 ## What's new
 
+**0.5.0** — **Notes ⇄ Projects** switch on the home screen: *Notes* is a simple tabbed notepad, *Projects* the card dashboard (the app remembers your choice). Images can sit **left or right with text flowing beside them** (in lists they go to the right), with a button to continue below the image. Ctrl+C now copies **text only**; right-click → **Copy with images** puts text, images and the image files on the clipboard (Claude Desktop, WhatsApp, e-mail, Word). Narrow windows: the search box shrinks, minimum window size 760×520. The project icon in the title bar no longer has a coloured background.
+
 **0.4.2** — notes sent from the **Brauzer** browser (phone or PC) land in a "Brauzer" note: the newest goes to the first tab, text keeps its images, the note gets the Brauzer icon.
 **0.4.1** — receive notes from Brauzer (inbox folder).
 
@@ -37,9 +39,12 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 - Every text block (separated by an empty line or a code block) gets a copy button on hover
 - **Copied text stays marked** with a faint green background (hover shows when) and the tab gets a copy icon, so you don't copy the same thing twice
 - Images: paste, drop or insert; resize by dragging the corner; hover for 1 s to open a large preview
+- Text flows around images: on an empty line the image goes left, in a list item right; right-click an image to change it; the ↵ button on the image continues below it (a new list item in lists)
+- **Notes ⇄ Projects** switch: a simple tabbed notepad or the project card dashboard; the choice is remembered
 - **Tables**: insert from the toolbar grid; drag a cell's right / bottom border to change a column width / row height, drag the last cell's corner to resize the whole table; right-click for rows, columns, fit to page and delete; Tab moves between cells
 - **Ctrl+D** duplicates the line, **Ctrl+Shift+↑/↓** moves it (also list items, table rows and lines in code blocks)
 - Copying keeps list **numbering** (`1.`, `a.`, `[x]`) in plain text, so it survives pasting into chats and messengers
+- Ctrl+C copies text only (images stay when you paste back into Note+); right-click → **Copy with images** for other apps
 - Find in tab (Ctrl+F), zoom text (Ctrl + mouse wheel, Ctrl+0 to reset), light/dark theme
 - Autosave (no "Save" needed); deleted notes go to a `_trash` folder
 - **Import** `.txt` / `.md` files: drop them on the window or use *Import* (home screen → new notes, inside a note → new tabs); Markdown headings, lists, tables and code blocks are converted, ANSI (Windows-1257) text is detected
