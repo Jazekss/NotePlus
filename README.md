@@ -10,6 +10,8 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 
 ## What's new
 
+**0.5.1** — fixed "Download and install": the installer now asks Windows for administrator rights (it failed with error 740), checks the SHA-256 of the download and always takes the newest release.
+
 **0.5.0** — **Notes ⇄ Projects** switch on the home screen: *Notes* is a simple tabbed notepad, *Projects* the card dashboard (the app remembers your choice). Images can sit **left or right with text flowing beside them** (in lists they go to the right), with a button to continue below the image. Ctrl+C now copies **text only**; right-click → **Copy with images** puts text, images and the image files on the clipboard (Claude Desktop, WhatsApp, e-mail, Word). Narrow windows: the search box shrinks, minimum window size 760×520. The project icon in the title bar no longer has a coloured background.
 
 **0.4.2** — notes sent from the **Brauzer** browser (phone or PC) land in a "Brauzer" note: the newest goes to the first tab, text keeps its images, the note gets the Brauzer icon.

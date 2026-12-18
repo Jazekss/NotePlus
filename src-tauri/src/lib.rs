@@ -403,7 +403,7 @@ fn open_url(url: String) -> Result<(), String> {
 /// Jaunās versijas instalētāja lejupielāde uz %TEMP% (ar Windows curl.exe) un palaišana.
 /// Atļauts tikai no https://github.com/Jazekss/NotePlus/releases/download/…; pēc palaišanas programma aizveras.
 #[tauri::command]
-async fn download_update(app: AppHandle, url: String) -> Result<(), String> {
+async fn download_update(app: AppHandle, url: String, sha256: Option<String>) -> Result<(), String> {
     const PREFIX: &str = "https://github.com/Jazekss/NotePlus/releases/download/";
     let ok = url.starts_with(PREFIX)
         && url.to_ascii_lowercase().ends_with(".exe")
@@ -427,13 +427,41 @@ async fn download_update(app: AppHandle, url: String) -> Result<(), String> {
     if fs::metadata(&target).map(|m| m.len()).unwrap_or(0) < 100_000 {
         return Err("Lejupielādētais fails ir bojāts".into());
     }
-    std::process::Command::new(&target).spawn().map_err(|e| e.to_string())?;
+    // SHA-256 pārbaude pret GitHub release “digest”
+    if let Some(want) = sha256.map(|s| s.trim().trim_start_matches("sha256:").to_ascii_lowercase()).filter(|s| s.len() == 64) {
+        use sha2::{Digest, Sha256};
+        let bytes = fs::read(&target).map_err(|e| e.to_string())?;
+        let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
+        if got != want {
+            let _ = fs::remove_file(&target);
+            return Err("SHA-256 nesakrīt – fails netika palaists".into());
+        }
+    }
+    // Instalētājam (Program Files) vajag administratora tiesības → palaižam caur ShellExecute, lai Windows parāda UAC
+    run_elevated(&target)?;
     let h = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(700));
         h.exit(0);
     });
     Ok(())
+}
+
+#[cfg(windows)]
+fn run_elevated(path: &std::path::Path) -> Result<(), String> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let file = w(&path.to_string_lossy());
+    let verb = w("runas");
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
+    if (r as isize) <= 32 {
+        return Err(if r as isize == 5 { "Instalēšana atcelta".into() } else { format!("Neizdevās palaist instalētāju ({})", r as isize) });
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+fn run_elevated(path: &std::path::Path) -> Result<(), String> {
+    std::process::Command::new(path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /* ================= “Kopēt ar attēliem” ================= */

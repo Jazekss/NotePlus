@@ -1435,7 +1435,7 @@
     for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
     return 0;
   };
-  async function checkUpdate(manual) {
+  async function checkUpdate(manual, quiet) {
     if (!Store.isTauri) { if (manual) toast(t('updFailed', 'browser')); return; }
     try {
       const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
@@ -1450,10 +1450,10 @@
         return;
       }
       const asset = (j.assets || []).find(a => /setup\.exe$/i.test(a.name));
-      update = { ver, page: j.html_url, url: asset ? asset.browser_download_url : '', notes: j.body || '' };
+      update = { ver, page: j.html_url, url: asset ? asset.browser_download_url : '', sha: asset && asset.digest || '', notes: j.body || '' };
       $('updBtn').classList.remove('hidden');
       // paziņojam tikai VIENREIZ par katru versiju; pēc tam – tikai pulsējoša ikona
-      if (manual || pref.get('updSeen', '') !== ver) { pref.set('updSeen', ver); showUpdate(); }
+      if (!quiet && (manual || pref.get('updSeen', '') !== ver)) { pref.set('updSeen', ver); showUpdate(); }
     } catch (e) { if (manual) toast(t('updFailed', e.message || e)); }
   }
   async function showUpdate() {
@@ -1473,13 +1473,16 @@
     if (!ok) return;   // “Vēlāk” / Esc
     if (!canInstall) { openUrl(update.page); return; }
     try {
+      // vienmēr tieši uz JAUNĀKO versiju – pārbaudām vēlreiz tieši pirms lejupielādes
+      await checkUpdate(false, true);
+      if (!update || !update.url) { openUrl(update ? update.page : `https://github.com/${REPO}/releases/latest`); return; }
       toast(t('updDownloading'));
       await flushSave();
       try { await Store.backup.now(false); } catch (e) { }
-      await window.__TAURI__.core.invoke('download_update', { url: update.url });
+      await window.__TAURI__.core.invoke('download_update', { url: update.url, sha256: update.sha || null });
     } catch (e) {
-      toast(t('updFailed', e.message || e));
-      openUrl(update.page);
+      toast(t('updInstallFailed', e.message || e));
+      if (update) openUrl(update.page);
     }
   }
   $('updBtn').onclick = showUpdate;

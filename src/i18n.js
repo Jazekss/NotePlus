@@ -8,6 +8,7 @@ const I18n = (() => {
 
   const D = {
     lv: {
+      'updInstallFailed': 'Neizdevās instalēt jauno versiju: {0}',
       'imgNext': 'Turpināt zem attēla', 'imgWrapLeft': 'Attēls pa kreisi, teksts blakus', 'imgWrapRight': 'Attēls pa labi, teksts blakus', 'imgWrapNone': 'Attēls visā rindā',
       'copyTextOnly': 'Kopēt (tikai teksts)', 'copyWithImages': 'Kopēt ar attēliem', 'cut': 'Izgriezt', 'copiedWithImages': n => n === 1 ? 'Nokopēts ar 1 attēlu' : `Nokopēts ar ${n} attēliem`, 'copyFailed': 'Neizdevās nokopēt: {0}',
       'modeNotes': 'Piezīmes', 'modeProjects': 'Projekti', 'modeTitle': 'Piezīmes – vienkārša piezīmju grāmatiņa ar cilnēm; Projekti – kartiņas ar projektiem',
@@ -81,6 +82,7 @@ const I18n = (() => {
       'notes': n => n % 10 === 1 && n % 100 !== 11 ? `${n} piezīme` : `${n} piezīmes`
     },
     en: {
+      'updInstallFailed': 'Could not install the new version: {0}',
       'imgNext': 'Continue below the image', 'imgWrapLeft': 'Image left, text beside it', 'imgWrapRight': 'Image right, text beside it', 'imgWrapNone': 'Image on its own line',
       'copyTextOnly': 'Copy (text only)', 'copyWithImages': 'Copy with images', 'cut': 'Cut', 'copiedWithImages': n => n === 1 ? 'Copied with 1 image' : `Copied with ${n} images`, 'copyFailed': 'Could not copy: {0}',
       'modeNotes': 'Notes', 'modeProjects': 'Projects', 'modeTitle': 'Notes – a simple notebook with tabs; Projects – project cards',
@@ -154,6 +156,7 @@ const I18n = (() => {
       'notes': n => n === 1 ? '1 note' : `${n} notes`
     },
     ru: {
+      'updInstallFailed': 'Не удалось установить новую версию: {0}',
       'imgNext': 'Продолжить под изображением', 'imgWrapLeft': 'Изображение слева, текст рядом', 'imgWrapRight': 'Изображение справа, текст рядом', 'imgWrapNone': 'Изображение на всю строку',
       'copyTextOnly': 'Копировать (только текст)', 'copyWithImages': 'Копировать с изображениями', 'cut': 'Вырезать', 'copiedWithImages': n => `Скопировано с изображениями: ${n}`, 'copyFailed': 'Не удалось скопировать: {0}',
       'modeNotes': 'Заметки', 'modeProjects': 'Проекты', 'modeTitle': 'Заметки – простой блокнот с вкладками; Проекты – карточки проектов',

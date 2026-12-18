@@ -1,6 +1,6 @@
 [package]
 name = "noteplus"
-version = "0.5.0"
+version = "0.5.1"
 description = "Note+ - personiska pierakstu grāmatiņa"
 edition = "2021"
 
@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2"
 base64 = "0.22"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Shell"] }
