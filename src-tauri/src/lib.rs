@@ -1,3 +1,5 @@
+mod sync;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use std::fs;
@@ -7,6 +9,12 @@ use tauri_plugin_dialog::DialogExt;
 
 /// Visu programmas dati: %LOCALAPPDATA%\JKapps\Note+
 fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
+    // testiem: NOTEPLUS_DATA=<mape> – īstie dati netiek aiztikti
+    if let Some(d) = std::env::var_os("NOTEPLUS_DATA").filter(|d| !d.is_empty()) {
+        let dir = PathBuf::from(d);
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        return Ok(dir);
+    }
     let dir = app
         .path()
         .local_data_dir()
@@ -148,6 +156,9 @@ fn has_json(d: &PathBuf) -> bool {
 /// Vienreizēja pārnešana no vecās vietas (%APPDATA%\lv.noteplus.app) uz JKapps.
 /// Kopē (nevis pārvieto) un tikai tad, ja jaunajā vietā vēl nav nevienas piezīmes.
 fn migrate_old_data(app: &AppHandle) {
+    if std::env::var_os("NOTEPLUS_DATA").is_some_and(|d| !d.is_empty()) {
+        return;
+    }
     let Ok(old) = app.path().app_data_dir() else { return };
     let Ok(root) = data_root(app) else { return };
     let old_nb = old.join("notebooks");
@@ -191,6 +202,11 @@ const BACKUP_PREFIX: &str = "Note+_backup_";
 const BACKUP_KEEP: usize = 30;
 
 fn backups_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    if std::env::var_os("NOTEPLUS_DATA").is_some_and(|d| !d.is_empty()) {
+        let dir = data_root(app)?.join("backups");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        return Ok(dir);
+    }
     let base = app
         .path()
         .document_dir()
@@ -385,19 +401,28 @@ fn open_backups_dir(app: AppHandle) -> Result<String, String> {
     Ok(dir.to_string_lossy().to_string())
 }
 
-/// Atver saiti noklusētajā pārlūkā (tikai https://github.com/Jazekss/…)
+/// Atver saiti noklusētajā pārlūkā (tikai https://github.com/Jazekss/… un https://jkdizains.lv…)
 #[tauri::command]
-fn open_url(url: String) -> Result<(), String> {
-    let ok = url.starts_with("https://github.com/Jazekss")
+fn open_url(app: AppHandle, url: String) -> Result<(), String> {
+    let ok = (url.starts_with("https://github.com/Jazekss") || url == "https://jkdizains.lv" || url.starts_with("https://jkdizains.lv/"))
         && url.chars().all(|c| c.is_ascii_alphanumeric() || "/:.-_".contains(c));
     if !ok {
         return Err("Neatļauta saite".into());
     }
-    std::process::Command::new("explorer")
-        .arg(&url)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    #[cfg(mobile)]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        return app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string());
+    }
+    #[cfg(desktop)]
+    {
+        let _ = &app;
+        std::process::Command::new("explorer")
+            .arg(&url)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
 }
 
 /// Jaunās versijas instalētāja lejupielāde uz %TEMP% (ar Windows curl.exe) un palaišana.
@@ -616,21 +641,30 @@ async fn export_note(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .manage(sync::SyncState::default())
         .setup(|app| {
+            #[cfg(mobile)]
+            app.handle().plugin(tauri_plugin_barcode_scanner::init())?;
             let handle = app.handle().clone();
             migrate_old_data(&handle);
             // Logu veidojam šeit, lai arī WebView dati glabātos JKapps mapē
-            let webview_dir = data_root(&handle)?.join("WebView");
-            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
-                .title("Note+")
-                .inner_size(1280.0, 820.0)
-                .min_inner_size(760.0, 520.0)
-                .decorations(false)
-                .shadow(true)
-                .disable_drag_drop_handler()
-                .data_directory(webview_dir)
-                .center()
-                .build()?;
+            #[cfg(desktop)]
+            {
+                let webview_dir = data_root(&handle)?.join("WebView");
+                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+                    .title("Note+")
+                    .inner_size(1280.0, 820.0)
+                    .min_inner_size(760.0, 520.0)
+                    .decorations(false)
+                    .shadow(true)
+                    .disable_drag_drop_handler()
+                    .data_directory(webview_dir)
+                    .center()
+                    .build()?;
+            }
+            #[cfg(mobile)]
+            tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default()).build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -648,7 +682,12 @@ pub fn run() {
             open_backups_dir,
             open_url,
             download_update,
-            copy_rich
+            copy_rich,
+            sync::sync_start,
+            sync::sync_code,
+            sync::sync_stop,
+            sync::sync_reply,
+            sync::sync_call
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1160,6 +1160,10 @@ const Editor = (() => {
       insertTable,
       tableCmd,
       inTable() { const r = rangeIn(ed); return !!(r && closest(r.startContainer, 'td,th', ed)); },
+      clearImported() {
+        ed.querySelectorAll('[data-imp],[data-sent]').forEach(x => { x.removeAttribute('data-imp'); x.removeAttribute('data-sent'); });
+        changed();
+      },
       clearCopied() {
         ed.querySelectorAll('[data-copied]').forEach(x => { x.removeAttribute('data-copied'); x.removeAttribute('title'); });
         changed();

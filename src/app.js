@@ -7,6 +7,12 @@
     'rgba(151,117,250,.35)', 'rgba(240,101,149,.35)', 'rgba(134,142,150,.3)', 'rgba(250,176,5,.6)', 'rgba(116,192,252,.55)', 'rgba(140,233,154,.55)'];
   const VIEWS = ['list', 'small', 'medium', 'large'];
   const ICON = {
+    sync: '<svg viewBox="0 0 24 24"><rect x="2" y="5" width="11" height="8" rx="1.5"/><path d="M5 17h5M7.5 13v4"/><rect x="16" y="7" width="6" height="12" rx="1.5"/><path d="M18.5 16.5h1"/></svg>',
+    qr: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg>',
+    sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    moon: '<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
+    globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
+    info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>',
     imgL: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="8" rx="1"/><path d="M14 6h7M14 10h7M3 17h18M3 21h12"/></svg>',
     imgR: '<svg viewBox="0 0 24 24"><rect x="13" y="5" width="8" height="8" rx="1"/><path d="M3 6h7M3 10h7M3 17h18M3 21h12"/></svg>',
     cut: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>',
@@ -136,7 +142,7 @@
     applyTheme();
   };
   /* --- Par programmu --- */
-  const LINKS = { repo: 'https://github.com/Jazekss/NotePlus', profile: 'https://github.com/Jazekss', issues: 'https://github.com/Jazekss/NotePlus/issues' };
+  const LINKS = { repo: 'https://github.com/Jazekss/NotePlus', profile: 'https://github.com/Jazekss', issues: 'https://github.com/Jazekss/NotePlus/issues', site: 'https://jkdizains.lv', apps: 'https://jkdizains.lv/apps/' };
   async function appVersion() {
     try { return await window.__TAURI__.app.getVersion(); } catch (e) { return '—'; }
   }
@@ -155,7 +161,8 @@
         <p class="about-desc">${t('aboutDesc')}</p>
         <dl class="about-list">
           <dt>${t('author')}</dt><dd>Jazekss · JKapps</dd>
-          <dt>GitHub</dt><dd><a href="#" data-url="profile">github.com/Jazekss</a></dd>
+          <dt>${t('website')}</dt><dd><a href="#" data-url="site" class="ab-link"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>JKdizains</a></dd>
+          <dt>GitHub</dt><dd><a href="#" data-url="profile" class="ab-link"><svg viewBox="0 0 24 24"><path d="M9 19c-4 1.5-4-2-6-2.5m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.3 4.3 0 0 0-.1-3.2s-1-.3-3.4 1.3a11.6 11.6 0 0 0-6 0C6.8 2.4 5.8 2.7 5.8 2.7a4.3 4.3 0 0 0-.1 3.2A4.6 4.6 0 0 0 4.4 9c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>Jazekss</a></dd>
           <dt>${t('sourceCode')}</dt><dd><a href="#" data-url="repo">github.com/Jazekss/NotePlus</a></dd>
           <dt>${t('feedback')}</dt><dd><a href="#" data-url="issues">${t('reportIssue')}</a></dd>
           <dt>${t('license')}</dt><dd>MIT · © 2026 Jazekss</dd>
@@ -493,13 +500,21 @@
       box.appendChild(sec);
     });
     if (q && !list.length) box.innerHTML = `<div class="empty-state">${t('noResults', esc(q))}</div>`;
+    if (!q && document.documentElement.classList.contains('mobile')) {
+      const g = document.createElement('button');
+      g.className = 'ghost-cat';
+      g.innerHTML = `<span class="cat-line"></span><span class="gc-name">${ICON.plus || '+'} ${esc(t('addCategory'))}</span><span class="cat-line"></span>`;
+      g.onclick = addCategory;
+      box.appendChild(g);
+    }
     box.scrollTop = scroll;
     $('countLbl').textContent = t('notes', notebooks.filter(nb => !isNotesNb(nb)).length);
   }
 
   function cardEl(nb) {
     const el = document.createElement('div');
-    el.className = 'card';
+    el.className = 'card' + (nb.pcDeleted ? ' pc-del' : '');
+    if (nb.pcDeleted) el.title = t('syncPcDeleted');
     el.draggable = true;
     el.style.setProperty('--c', nb.color || CARD_COLORS[0]);
     const prev = nbSnippet(nb);
@@ -639,6 +654,8 @@
     if (!ok) return;
     await Store.remove(nb.id);
     notebooks = notebooks.filter(n => n !== nb);
+    SyncX.deleted(nb);
+    saveMeta();
     renderHome();
   }
   function cleanCopy(nb) {
@@ -669,6 +686,7 @@
 
   function openNotebook(nb) {
     current = nb;
+    if (document.documentElement.classList.contains('mobile')) history.pushState(null, '', location.href);   // “Atpakaļ” → uz sākumu
     if (!nb.tabs.find(x => x.id === nb.activeTab)) nb.activeTab = nb.tabs[0].id;
     $('home').classList.add('hidden');
     $('notebook').classList.remove('hidden');
@@ -785,6 +803,7 @@
           { label: t('exportTabTxt'), icon: ICON.txt, action: () => exportNote(current, tab, 'txt') },
           { label: t('importAsTab'), icon: ICON.importF, action: () => importPicked() },
           ed ? { label: t('clearCopied'), icon: ICON.eraser, action: () => { ed.api.clearCopied(); tab.lastCopied = 0; renderTabs(); } } : null,
+          ed && /data-(imp|sent)=/.test(ed.html()) ? { label: t(document.documentElement.classList.contains('mobile') ? 'clearSent' : 'clearImport'), icon: ICON.eraser, action: () => ed.api.clearImported() } : null,
           '-',
           { label: t('deleteTab'), icon: ICON.trash, danger: true, action: () => deleteTab(tab) }
         ]);
@@ -1486,6 +1505,7 @@
     }
   }
   $('updBtn').onclick = showUpdate;
+  $('syncBtn').onclick = () => SyncX.open();
   if (pref.get('updAuto', '1') !== '0') {
     setTimeout(() => checkUpdate(false), 15000);
     setInterval(() => { if (pref.get('updAuto', '1') !== '0') checkUpdate(false); }, 12 * 3600 * 1000);
@@ -1538,7 +1558,18 @@
     e.preventDefault();   // neļaujam WebView pašam pārvietoties vēsturē
     if (ev === 'mouseup' && e.button === 3 && current && $('modal').classList.contains('hidden')) goBack();
   }));
-  window.addEventListener('popstate', () => { history.pushState(null, '', location.href); });
+  window.addEventListener('popstate', () => {
+    // telefonā “Atpakaļ”: aizver meklēšanu / izvēlni / projektu; sākumā – ļauj iziet no programmas
+    if (document.documentElement.classList.contains('mobile')) {
+      if (SyncX.isOpen() && $('modal').classList.contains('hidden')) SyncX.close();
+      else if (!$('modal').classList.contains('hidden')) { $('modalCancel') ? $('modalCancel').click() : $('modal').classList.add('hidden'); }
+      else if (!ctx.classList.contains('hidden')) hideMenu();
+      else if (!$('mSearch').classList.contains('hidden')) $('mSearchBtn').click();
+      else if (current && appMode !== 'notes') closeNotebook();
+      else return;   // nav kurp atgriezties – nākamais “Atpakaļ” aizver programmu
+    }
+    history.pushState(null, '', location.href);
+  });
   history.pushState(null, '', location.href);
 
   setInterval(() => { if (!current) renderHome(); }, 60e3);
@@ -1602,6 +1633,610 @@
       toast(t('inboxAdded', items.length));
     } catch (e) { console.warn('inbox', e); }
     finally { inboxBusy = false; }
+  }
+
+  /* ================= SINHRONIZĀCIJA dators ⇄ telefons =================
+   * Dators: pagaidu serveris (Rust sync_start) + QR; telefons: skenē QR, izvēlas vienu no 3 skaitļiem.
+   * Telefona “Piezīmes” ⇄ datora “Piezīmes”, telefona “Priekš datora” ⇄ datora “Projekti”.
+   * Telefonā uzrakstītais tiek PIEVIENOTS datora projektam (pēc apstiprināšanas datorā); datorā dzēsts
+   * projekts telefonā tiek atzīmēts kā dzēsts un atpakaļ netiek pievienots. */
+  const SyncX = (() => {
+    const inv = (c, a) => window.__TAURI__.core.invoke(c, a);
+    const isMobile = () => document.documentElement.classList.contains('mobile');
+    function st() {
+      meta.sync = meta.sync || {};
+      const s = meta.sync;
+      if (!Array.isArray(s.deleted)) s.deleted = [];
+      if (!Array.isArray(s.skip)) s.skip = [];
+      return s;
+    }
+    const hash = str => {   // cyrb53
+      let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+      for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+    };
+    /** Satura vienības: augšējā līmeņa bloki; sarakstiem – katrs punkts atsevišķi (lai pievienots punkts nedublē visu sarakstu) */
+    function units(html) {
+      const tp = document.createElement('template');
+      tp.innerHTML = html || '';
+      const out = unitNodes(tp.content);
+      out.forEach(u => { delete u.node; });
+      return out;
+    }
+    const MARKS = '[data-copied],[data-imp],[data-sent]';
+    const cleanOuter = el => {
+      const c = el.cloneNode(true);
+      [c, ...c.querySelectorAll(MARKS)].filter(x => x.matches(MARKS)).forEach(x => { x.removeAttribute('data-copied'); x.removeAttribute('data-imp'); x.removeAttribute('data-sent'); x.removeAttribute('title'); });
+      return c.outerHTML;
+    };
+    /** Vienības ar DOM mezgliem (atzīmes neietekmē salīdzināšanu) */
+    function unitNodes(frag) {
+      const out = [];
+      frag.childNodes.forEach(n => {
+        if (n.nodeType === 3) { if (n.textContent.trim()) out.push({ html: esc(n.textContent) }); return; }
+        if (n.nodeType !== 1) return;
+        if (/^(UL|OL)$/.test(n.tagName) && n.children.length) {
+          const wrap = listWrap(n);
+          let prev = null;
+          [...n.children].forEach(li => { const u = { html: cleanOuter(li), list: wrap, prev, node: li }; out.push(u); prev = u; });
+          return;
+        }
+        if (n.tagName === 'BR' || (n.tagName === 'DIV' && n.innerHTML === '<br>')) return;
+        out.push({ html: cleanOuter(n), node: n });
+      });
+      out.forEach(u => { u.h = hash((u.list || '') + u.html); });
+      out.forEach(u => { if (u.list) u.after = u.prev ? u.prev.h : null; delete u.prev; });
+      return out;
+    }
+    /** Telefonā: atzīmē blokus, kas nosūtīti uz datoru (nav vecajā bāzē) */
+    function markSent(html, base) {
+      const tp = document.createElement('template');
+      tp.innerHTML = html || '';
+      const seen = new Set(base || []), ts = String(Date.now());
+      unitNodes(tp.content).forEach(u => { if (u.node && u.node.nodeType === 1 && !seen.has(u.h)) u.node.setAttribute('data-sent', ts); });
+      const d = document.createElement('div');
+      d.appendChild(tp.content);
+      return d.innerHTML;
+    }
+    const listWrap = n => `<${n.tagName.toLowerCase()}${n.className ? ` class="${esc(n.className)}"` : ''}>`;
+    const baseOf = nb => Object.fromEntries(nb.tabs.map(tb => [tb.id, units(tb.html).map(u => u.h)]));
+    /** Jaunās vienības (nav bāzē) → HTML bloki; secīgi saraksta punkti tiek salikti atpakaļ sarakstā */
+    function additions(html, base) {
+      const seen = new Set(base || []);
+      const out = [];
+      let list = null;
+      let lastH = null;
+      units(html).forEach(u => {
+        if (seen.has(u.h)) { lastH = u.h; return; }
+        if (u.list) {
+          if (list && list.wrap === u.list && list.lastH === lastH) list.items.push(u.html);
+          else { list = { wrap: u.list, items: [u.html], after: u.after && seen.has(u.after) ? u.after : null }; out.push(list); }
+          list.lastH = u.h;
+        } else { list = null; out.push(u.html); }
+        lastH = u.h;
+      });
+      // saraksta punkti, kas pievienoti esošam sarakstam: {list, items, after} – datorā tiek ielikti tajā pašā sarakstā
+      return out.map(x => typeof x === 'string' ? x : x.after
+        ? { list: x.wrap, after: x.after, items: x.items }
+        : x.wrap + x.items.join('') + '</' + x.wrap.slice(1, 3) + '>');
+    }
+    const blockText = b => typeof b === 'string' ? b : b.items.join(' ');
+    /** Datorā: telefona bloki → cilnes HTML (saraksta punkti aiz tā paša punkta, pārējais beigās, ar importa atzīmi) */
+    function mergeInto(html, blocks) {
+      const tp = document.createElement('template');
+      tp.innerHTML = html || '';
+      const ts = String(Date.now());
+      const rest = [];
+      blocks.forEach(b => {
+        if (typeof b === 'string') { rest.push(b); return; }
+        let anchor = null;
+        [...tp.content.children].filter(l => /^(UL|OL)$/.test(l.tagName)).forEach(l => {
+          if (anchor) return;
+          const wrap = listWrap(l);
+          [...l.children].forEach(li => {
+            if (anchor) return;
+            const c = li.cloneNode(true);
+            [c, ...c.querySelectorAll(MARKS)].forEach(x => { x.removeAttribute('data-copied'); x.removeAttribute('data-imp'); x.removeAttribute('data-sent'); x.removeAttribute('title'); });
+            if (hash(wrap + c.outerHTML) === b.after) anchor = li;
+          });
+        });
+        if (!anchor) { rest.push(b.list + b.items.join('') + '</' + b.list.slice(1, 3) + '>'); return; }
+        const t2 = document.createElement('template');
+        t2.innerHTML = b.items.join('');
+        [...t2.content.children].reverse().forEach(li => { li.setAttribute('data-imp', ts); anchor.after(li); });
+      });
+      const d = document.createElement('div');
+      d.appendChild(tp.content);
+      return d.innerHTML + (rest.length ? markImported(rest) : '');
+    }
+    const textOf = html => { const d = document.createElement('div'); d.innerHTML = String(html).replace(/<\/(div|li|p|h\d|tr|td|th|pre)>/gi, ' $&').replace(/<br\s*\/?>/gi, ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };
+    function pack(nb, shell) {
+      const c = cleanCopy(nb);
+      delete c.syncBase; delete c.syncShell; delete c.pcDeleted; delete c.synced;
+      if (shell) c.tabs = c.tabs.map(tb => ({ ...tb, html: '' }));
+      return c;
+    }
+    function markImported(blocks) {
+      const tp = document.createElement('template');
+      tp.innerHTML = blocks.join('');
+      const ts = String(Date.now());
+      [...tp.content.childNodes].forEach(n => {
+        if (n.nodeType === 3) { if (!n.textContent.trim()) { n.remove(); return; } const d = document.createElement('div'); d.textContent = n.textContent; n.replaceWith(d); n = d; }
+        if (n.nodeType === 1) n.setAttribute('data-imp', ts);
+      });
+      const d = document.createElement('div');
+      d.appendChild(tp.content);
+      return d.innerHTML;
+    }
+
+    /* ---------- kopīgais panelis ---------- */
+    let panel = null, onClose = null;
+    function show(html, closeFn) {
+      if (!panel) {
+        panel = document.createElement('div');
+        panel.className = 'sync-ov';
+        panel.innerHTML = '<div class="sync-box"><button class="icon-btn sync-x"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button><div class="sync-body"></div></div>';
+        document.body.appendChild(panel);
+        panel.querySelector('.sync-x').onclick = () => close();
+      }
+      if (closeFn !== undefined) onClose = closeFn;
+      panel.querySelector('.sync-body').innerHTML = html;
+      panel.classList.remove('hidden');
+      panel.querySelector('.sync-x').title = t('close');
+      return panel.querySelector('.sync-body');
+    }
+    function close() {
+      if (!panel || panel.classList.contains('hidden')) return false;
+      panel.classList.add('hidden');
+      const f = onClose; onClose = null;
+      if (f) f();
+      return true;
+    }
+    const isOpen = () => panel && !panel.classList.contains('hidden');
+    const head = (title, sub) => `<div class="sync-ic">${ICON.sync}</div><h3>${title}</h3>${sub ? `<p class="sync-sub">${sub}</p>` : ''}`;
+
+    /* ================= DATORS ================= */
+    let pc = null;   // aktīvā sesija
+    async function pcStart() {
+      if (pc) { pcStop(); }
+      let info;
+      try { info = await inv('sync_start'); } catch (e) { toast(t('syncErr', e)); return; }
+      const s = st();
+      if (!s.pcId) { s.pcId = uid(); saveMeta(); }
+      pc = { info, confirmed: false, pending: null, result: null, phoneName: '' };
+      await flushSave();
+      show(`${head(t('syncPhone'), t('syncScanHint'))}
+        <div class="sync-qr">${info.svg}</div>
+        <p class="sync-wait"><span class="spin"></span>${t('syncWaiting')}</p>
+        <p class="sync-small">${esc(info.ip)}:${info.port} · ${t('syncFirewall')}</p>`, () => pcStop());
+    }
+    function pcStop() {
+      if (!pc) return;
+      pc = null;
+      inv('sync_stop').catch(() => { });
+    }
+    function reply(id, obj) { return inv('sync_reply', { id, body: JSON.stringify(obj) }); }
+    async function pcRequest({ id, path, body }) {
+      if (!pc) return reply(id, { ok: false, err: 'closed' });
+      let d = {};
+      try { d = JSON.parse(body) || {}; } catch (e) { }
+      const s = st();
+      if (path === 'hello') {
+        pc.code = await inv('sync_code', { key: pc.info.key, token: pc.info.token, pn: String(d.pn || '') });
+        pc.phoneName = String(d.device || '').slice(0, 40);
+        show(`${head(t('syncPhone'))}<div class="sync-code">${pc.code}</div><p class="sync-wait">${t('syncPickOnPhone')}</p>`);
+        return reply(id, { ok: true, pcId: s.pcId });
+      }
+      if (path === 'confirm') {
+        if (Number(d.code) !== pc.code) {
+          await reply(id, { ok: false });
+          const p = pc; pcStop();
+          if (!p) return;
+          show(`${head(t('syncPhone'))}<p class="sync-bad">${t('syncWrong')}</p>`, null);
+          return;
+        }
+        pc.confirmed = true;
+        show(`${head(t('syncPhone'))}<p class="sync-ok">${t('syncConnected')}</p><p class="sync-wait"><span class="spin"></span>${t('syncPrepPhone')}</p>`);
+        const manifest = notebooks.map(nb => ({
+          id: nb.id, title: nb.title, color: nb.color, logo: nb.logo || null, notes: isNotesNb(nb),
+          created: nb.created, updated: nb.updated, tabs: nb.tabs.length, snippet: textOf(nb.tabs.map(x => x.html).join(' ')).slice(0, 80)
+        }));
+        return reply(id, { ok: true, pcId: s.pcId, manifest, deleted: s.deleted });
+      }
+      if (!pc.confirmed) return reply(id, { ok: false, err: 'not confirmed' });
+      if (path === 'push') {
+        if (!pc.pending) pcReview(d);
+        return reply(id, { ok: true });
+      }
+      if (path === 'result') return reply(id, pc.result ? { done: true, ...pc.result } : { done: false });
+      if (path === 'bye') {
+        await reply(id, { ok: true });
+        const r = pc.summary;
+        pcStop();
+        show(`${head(t('syncDone'))}<p class="sync-ok">${t('syncSummaryPc', r ? r.added : 0, r ? r.sent : 0)}</p><div class="sync-btns"><button class="btn primary" data-a="close">${t('close')}</button></div>`, null)
+          .querySelector('[data-a=close]').onclick = () => close();
+        renderAfterSync();
+        return;
+      }
+      return reply(id, { ok: false, err: 'path' });
+    }
+    function renderAfterSync() { if (current) reloadOpen(); else renderHome(); }
+    function reloadOpen() {
+      editors.forEach(ed => ed.destroy());
+      editors.clear();
+      $('editorWrap').innerHTML = '';
+      renderNbHead();
+      switchTab(current.activeTab);
+    }
+    /** Telefona izmaiņu pārskats datorā: apstiprina pa vienai vai visas */
+    function pcReview(d) {
+      const s = st();
+      pc.pending = d;
+      const items = [];
+      (d.changes || []).forEach(ch => {
+        if (s.deleted.includes(ch.id)) { items.push({ ch, status: 'deleted' }); return; }
+        const mine = notebooks.find(n => n.id === ch.id) || (ch.notes ? notebooks.find(isNotesNb) : null);
+        const blocks = (ch.tabs || []).reduce((a, tb) => a + tb.blocks.length, 0);
+        if (!blocks && mine) return;
+        items.push({ ch, mine, blocks, status: 'ask' });
+      });
+      pc.items = items;
+      const ask = items.filter(x => x.status === 'ask');
+      if (!ask.length) { pcFinish(); return; }
+      const row = (x, i) => {
+        const prev = textOf(x.ch.tabs.map(tb => tb.blocks.map(blockText).join(' ')).join(' ')).slice(0, 140);
+        const what = x.mine ? t('syncAdded', x.blocks) : t('syncNewItem') + ' · ' + t('tabs', x.ch.tabs.length);
+        return `<label class="sync-item"><input type="checkbox" data-i="${i}" checked>
+          <span class="si-dot" style="background:${esc(x.ch.color || (x.mine && x.mine.color) || CARD_COLORS[0])}"></span>
+          <span class="si-main"><b>${esc(x.mine ? x.mine.title : x.ch.title)}</b><small>${what}</small><em>${esc(prev) || '—'}</em></span></label>`;
+      };
+      const body = show(`${head(t('syncReviewTitle'), pc.phoneName ? esc(pc.phoneName) : '')}
+        <div class="sync-list">${items.map((x, i) => x.status === 'ask' ? row(x, i) : '').join('')}</div>
+        <div class="sync-btns"><button class="btn" data-a="none">${t('syncRejectAll')}</button>
+        <button class="btn" data-a="sel">${t('syncApproveSel')}</button>
+        <button class="btn primary" data-a="all">${t('syncApproveAll')}</button></div>`);
+      body.querySelector('[data-a=all]').onclick = () => { items.forEach(x => { if (x.status === 'ask') x.status = 'ok'; }); pcFinish(); };
+      body.querySelector('[data-a=none]').onclick = () => { items.forEach(x => { if (x.status === 'ask') x.status = 'rejected'; }); pcFinish(); };
+      body.querySelector('[data-a=sel]').onclick = () => {
+        body.querySelectorAll('input[data-i]').forEach(c => { items[+c.dataset.i].status = c.checked ? 'ok' : 'rejected'; });
+        pcFinish();
+      };
+    }
+    async function pcFinish() {
+      const d = pc.pending, s = st();
+      if (current) { await flushSave(); }
+      let added = 0;
+      const status = {};
+      for (const x of pc.items) {
+        status[x.ch.id] = x.status === 'ask' ? 'rejected' : x.status;
+        if (x.status !== 'ok') continue;
+        added++;
+        let nb = x.mine;
+        if (!nb) {
+          nb = { ...x.ch, tabs: [] };
+          if (x.ch.notes) nb.kind = 'notes';
+          delete nb.notes; delete nb.isNew; delete nb.n;
+          if (nb.category && !meta.categories.includes(nb.category)) nb.category = null;
+          notebooks.push(nb);
+        }
+        x.ch.tabs.forEach(tb => {
+          if (!tb.blocks.length) { if (!x.mine) nb.tabs.push({ id: tb.id, title: tb.title, html: '' }); return; }
+          const mt = nb.tabs.find(m => m.id === tb.id) || nb.tabs.find(m => m.title === tb.title);
+          if (mt) { mt.html = mergeInto(mt.html, tb.blocks); if (current === nb) mt._dirty = false; }
+          else nb.tabs.push({ id: nb.tabs.some(m => m.id === tb.id) ? uid() : tb.id, title: tb.title, html: mergeInto('', tb.blocks) });
+        });
+        if (!nb.tabs.length) nb.tabs.push({ id: uid(), title: t('defaultTab'), html: '' });
+        if (!nb.tabs.find(m => m.id === nb.activeTab)) nb.activeTab = nb.tabs[0].id;
+        nb.updated = Date.now();
+        await persist(nb);
+      }
+      // ko telefons saņem: visus projektus, kas jau ir telefonā, + jaunos, ko tas vēlas
+      const have = new Map((d.have || []).map(h => [h.id, h]));
+      const want = d.want || {};
+      const out = [];
+      notebooks.forEach(nb => {
+        const h = have.get(nb.id) || (isNotesNb(nb) && d.notesId ? have.get(d.notesId) : null);
+        if (h) out.push({ nb: pack(nb, false), as: h.id });
+        else if (want[nb.id]) out.push({ nb: pack(nb, want[nb.id] === 'shell'), shell: want[nb.id] === 'shell', as: nb.id });
+      });
+      if (d.dir === 'toPc') out.length = 0;
+      pc.summary = { added, sent: out.filter(o => !have.has(o.as)).length };
+      pc.result = { items: status, notebooks: out, deleted: s.deleted.filter(id => have.has(id)) };
+      show(`${head(t('syncPhone'))}<p class="sync-ok">${t('syncSentWait')}</p><p class="sync-wait"><span class="spin"></span></p>`);
+      renderAfterSync();
+    }
+
+    /* ================= TELEFONS ================= */
+    let ph = null;
+    async function call(path, data) {
+      try { return await inv('sync_call', { qr: ph.qr, path, data }); }
+      catch (e) {
+        const m = String(e);
+        const err = new Error(m.startsWith('NOCONN') || /refused|timed out|unreachable|os error/i.test(m) ? t('syncNoConn') : m);
+        err.detail = m;
+        throw err;
+      }
+    }
+    function phStart() {
+      ph = null;
+      const b = show(`${head(t('sync'), t('syncPhoneHint'))}
+        <div class="sync-btns col"><button class="btn primary big" data-a="scan">${ICON.qr}${t('syncScan')}</button>
+        <button class="btn link" data-a="code">${t('syncEnterCode')}</button></div>`, () => { ph = null; });
+      b.querySelector('[data-a=scan]').onclick = async () => {
+        try {
+          try { await inv('plugin:barcode-scanner|request_permissions'); } catch (e) { }
+          const r = await inv('plugin:barcode-scanner|scan', { windowed: false, formats: ['QR_CODE'] });
+          if (r && r.content) phConnect(r.content);
+        } catch (e) { if (!/cancel/i.test(String(e))) toast(t('syncErr', e)); }
+      };
+      b.querySelector('[data-a=code]').onclick = async () => {
+        const v = await modal({ title: t('syncEnterCode'), input: '', ok: t('syncStart') });
+        if (v) phConnect(v);
+      };
+    }
+    const fail = (msg, detail) => show(`${head(t('sync'))}<p class="sync-bad">${esc(msg)}</p>${detail && detail !== msg ? `<p class="sync-small">${esc(detail)}</p>` : ''}<div class="sync-btns"><button class="btn primary" data-a="again">${t('syncAgain')}</button></div>`)
+      .querySelector('[data-a=again]').onclick = () => phStart();
+    async function phConnect(qr) {
+      qr = qr.trim();
+      if (!/^NPS1:[^:]+:\d+:[\w-]+:[\w-]+$/.test(qr)) { fail(t('syncBadCode')); return; }
+      ph = { qr };
+      // Android 17+: bez atļaujas “Piekļuve lokālajam tīklam” savienojums tiek klusi bloķēts
+      const lan = window.NotePlusAndroid;
+      if (lan && !lan.hasLocalNetwork()) {
+        show(`${head(t('sync'))}<p class="sync-wait"><span class="spin"></span>${t('syncLanAsk')}</p>`);
+        lan.requestLocalNetwork();
+        for (let i = 0; i < 120 && ph && !lan.hasLocalNetwork(); i++) await new Promise(r => setTimeout(r, 500));
+        if (!ph) return;
+        if (!lan.hasLocalNetwork()) { ph = null; fail(t('syncLanDenied')); return; }
+      }
+      show(`${head(t('sync'))}<p class="sync-wait"><span class="spin"></span>${t('syncConnecting')}</p>`);
+      try {
+        const pn = uid() + uid();
+        const r = await call('hello', { pn, device: /Android/i.test(navigator.userAgent) ? 'Android' : 'Telefons' });
+        if (!r.ok) throw new Error(t('syncEnded'));
+        const p = qr.split(':');
+        const code = await inv('sync_code', { key: p[4], token: p[3], pn });
+        const nums = new Set([code]);
+        while (nums.size < 3) nums.add(10 + Math.floor(Math.random() * 90));
+        const list = [...nums].sort(() => Math.random() - .5);
+        const b = show(`${head(t('syncPickTitle'))}<div class="sync-nums">${list.map(n => `<button class="btn" data-n="${n}">${n}</button>`).join('')}</div>`);
+        b.querySelectorAll('[data-n]').forEach(x => x.onclick = () => phConfirm(+x.dataset.n));
+      } catch (e) { fail(e.message || e, e.detail); }
+    }
+    async function phConfirm(n) {
+      show(`${head(t('sync'))}<p class="sync-wait"><span class="spin"></span>${t('syncConnecting')}</p>`);
+      try {
+        const r = await call('confirm', { code: n });
+        if (!r.ok) { ph = null; fail(t('syncWrong')); return; }
+        ph.pcId = r.pcId; ph.manifest = r.manifest || []; ph.deleted = r.deleted || [];
+        await flushSave();
+        const s = st();
+        const mineIds = new Set(notebooks.map(n => n.id));
+        const notesPc = ph.manifest.find(m => m.notes);
+        const fresh = ph.manifest.filter(m => !m.notes && !mineIds.has(m.id) && !s.skip.includes(m.id) && !ph.deleted.includes(m.id));
+        const outgoing = phChanges();
+        phDirection(dir => {
+          ph.dir = dir;
+          s.dir = dir;
+          const f = dir === 'toPc' ? [] : fresh, o = dir === 'toPhone' ? [] : outgoing;
+          if (s.pcId !== ph.pcId) phFirst(f, o, notesPc);
+          else phPush(o, Object.fromEntries(f.map(m => [m.id, 'full'])));
+        });
+      } catch (e) { fail(e.message || e, e.detail); }
+    }
+    /** Virziens: abos / tikai telefons → dators / tikai dators → telefons */
+    function phDirection(go) {
+      const last = st().dir || 'both';
+      const opt = (d, ic, title, sub) => `<button class="sync-dir${d === last ? ' on' : ''}" data-d="${d}"><span class="sd-ic">${ic}</span><span class="sd-t"><b>${title}</b><small>${sub}</small></span></button>`;
+      const b = show(`${head(t('syncDirTitle'))}<div class="sync-dirs">
+        ${opt('both', '⇄', t('syncDirBoth'), t('syncDirBothSub'))}
+        ${opt('toPc', '→', t('syncDirToPc'), t('syncDirToPcSub'))}
+        ${opt('toPhone', '←', t('syncDirToPhone'), t('syncDirToPhoneSub'))}</div>`);
+      b.querySelectorAll('[data-d]').forEach(x => x.onclick = () => go(x.dataset.d));
+    }
+    /** Telefona izmaiņas kopš pēdējās sinhronizācijas */
+    function phChanges() {
+      const out = [];
+      notebooks.forEach(nb => {
+        if (nb.pcDeleted) return;
+        const base = nb.synced ? (nb.syncBase || {}) : {};
+        const tabs = nb.tabs.map(tb => ({ id: tb.id, title: tb.title, blocks: additions(tb.html, base[tb.id]) }));
+        const n = tabs.reduce((a, tb) => a + tb.blocks.length, 0);
+        if (nb.synced && !n) return;
+        if (!nb.synced && !n && !isNotesNb(nb) && nb.tabs.length <= 1) { /* tukšs jauns projekts – arī sūtām */ }
+        if (!nb.synced && isNotesNb(nb) && !n) return;
+        out.push({ id: nb.id, title: nb.title, color: nb.color, logo: nb.logo || null, category: nb.category || null,
+          created: nb.created, updated: nb.updated, notes: isNotesNb(nb), isNew: !nb.synced, tabs, n });
+      });
+      return out;
+    }
+    function phFirst(fresh, outgoing, notesPc) {
+      const rowIn = m => `<div class="sync-item"><input type="checkbox" data-in="${esc(m.id)}" checked>
+        <span class="si-dot" style="background:${esc(m.color || CARD_COLORS[0])}"></span>
+        <span class="si-main"><b>${esc(m.title)}</b><small>${t('tabs', m.tabs)}</small><em>${esc(m.snippet || '')}</em></span>
+        <select data-mode="${esc(m.id)}"><option value="full">${t('syncFull')}</option><option value="shell">${t('syncShell')}</option></select></div>`;
+      const rowOut = c => `<label class="sync-item"><input type="checkbox" data-out="${esc(c.id)}" checked>
+        <span class="si-dot" style="background:${esc(c.color || CARD_COLORS[0])}"></span>
+        <span class="si-main"><b>${esc(c.notes ? t('modeNotes') : c.title)}</b><small>${c.isNew ? t('syncNewItem') : t('syncAdded', c.n)}</small></span></label>`;
+      const b = show(`${head(t('syncFirstTitle'))}
+        ${fresh.length ? `<h4>${t('syncFromPc')}</h4><div class="sync-list">${fresh.map(rowIn).join('')}</div>` : ''}
+        ${outgoing.length ? `<h4>${t('syncToPc')}</h4><div class="sync-list">${outgoing.map(rowOut).join('')}</div>` : ''}
+        ${!fresh.length && !outgoing.length && !notesPc ? `<p class="sync-sub">${t('syncNothing')}</p>` : ''}
+        <div class="sync-btns"><button class="btn primary" data-a="go">${t('syncStart')}</button></div>`);
+      b.querySelector('[data-a=go]').onclick = () => {
+        const s = st();
+        const want = {};
+        b.querySelectorAll('input[data-in]').forEach(c => {
+          if (c.checked) want[c.dataset.in] = b.querySelector(`select[data-mode="${CSS.escape(c.dataset.in)}"]`).value;
+          else if (!s.skip.includes(c.dataset.in)) s.skip.push(c.dataset.in);
+        });
+        const keep = new Set([...b.querySelectorAll('input[data-out]')].filter(c => c.checked).map(c => c.dataset.out));
+        phPush(outgoing.filter(c => keep.has(c.id)), want, true);
+      };
+    }
+    async function phPush(changes, want, first) {
+      const s = st();
+      const notes = notebooks.find(isNotesNb);
+      const have = notebooks.filter(nb => nb.synced && !nb.pcDeleted).map(nb => ({ id: nb.id, shell: !!nb.syncShell }));
+      // piezīmes vienmēr savienotas ar datora piezīmēm
+      if (notes && !have.some(h => h.id === notes.id)) have.push({ id: notes.id, shell: false });
+      show(`${head(t('sync'))}<p class="sync-wait"><span class="spin"></span>${t('syncWaitPc')}</p>`);
+      try {
+        const dir = ph.dir || 'both';
+        // telefona izmaiņas, kas šoreiz NETIEK sūtītas – tās nedrīkst pārrakstīt ar datora versiju
+        const sentIds = new Set(changes.map(c => c.id));
+        ph.unsent = new Set(phChanges().filter(c => c.n > 0 && !sentIds.has(c.id)).map(c => c.id));
+        await call('push', { changes, have: dir === 'toPc' ? [] : have, want: dir === 'toPc' ? {} : want, notesId: notes ? notes.id : null, first: !!first, dir });
+        let r;
+        for (let i = 0; i < 600; i++) {   // līdz 10 min gaidām apstiprinājumu datorā
+          await new Promise(res => setTimeout(res, 1000));
+          if (!ph) return;
+          r = await call('result', {});
+          if (r.done) break;
+        }
+        if (!r || !r.done) throw new Error(t('syncEnded'));
+        const sum = await phApply(r, changes);
+        s.pcId = ph.pcId;
+        s.last = Date.now();
+        saveMeta();
+        try { await call('bye', {}); } catch (e) { }
+        ph = null;
+        show(`${head(t('syncDone'))}<p class="sync-ok">${t('syncSummaryPhone', sum.sent, sum.got)}</p><div class="sync-btns"><button class="btn primary" data-a="close">${t('close')}</button></div>`)
+          .querySelector('[data-a=close]').onclick = () => close();
+      } catch (e) { fail(e.message || e, e.detail); }
+    }
+    async function phApply(r, changes) {
+      if (current && appMode !== 'notes') await closeNotebook(true);
+      else if (current) await flushSave();
+      const status = r.items || {};
+      const unsent = ph.unsent || new Set();
+      let got = 0;
+      const sent = changes.filter(c => status[c.id] === 'ok').length;
+      const byId = new Map(notebooks.map(n => [n.id, n]));
+      const handled = new Set();
+      for (const o of (r.notebooks || [])) {
+        const pcNb = o.nb;
+        let nb = byId.get(o.as);
+        const st0 = status[o.as];
+        if (!nb) {   // jauns no datora
+          nb = { ...pcNb, id: o.as, synced: true, syncShell: !!o.shell };
+          nb.tabs.forEach(tb => { tb.html = (tb.html || '').replace(/ data-imp="(\d+)"/g, ' data-sent="$1"'); });
+          nb.syncBase = o.shell ? Object.fromEntries(nb.tabs.map(tb => [tb.id, []])) : baseOf(nb);
+          if (nb.category && !meta.categories.includes(nb.category)) { meta.categories.push(nb.category); }
+          if (!nb.tabs.length) nb.tabs = [{ id: uid(), title: t('defaultTab'), html: '' }];
+          nb.activeTab = nb.tabs[0].id;
+          notebooks.push(nb);
+          got++;
+        } else if (nb.syncShell || st0 === 'rejected' || st0 === 'ok' && nb.syncShell || unsent.has(nb.id)) {
+          // telefona saturs paliek: tukšais projekts, noraidītas vai vēl nenosūtītas izmaiņas
+          nb.title = pcNb.title; nb.color = pcNb.color; nb.logo = pcNb.logo;
+          if (st0 === 'ok') nb.tabs.forEach(tb => { tb.html = markSent(tb.html, (nb.syncBase || {})[tb.id]); });
+          if (!unsent.has(nb.id)) { nb.synced = true; nb.syncBase = baseOf(nb); }
+          handled.add(nb.id);
+        } else {
+          // telefonā – datora (apvienotā) versija; no telefona nākušais teksts paliek atzīmēts kā pārnests
+          const keep = { activeTab: nb.activeTab, kind: nb.kind };
+          Object.keys(nb).forEach(k => delete nb[k]);
+          Object.assign(nb, pcNb, { id: o.as, synced: true });
+          if (keep.kind) nb.kind = keep.kind;
+          nb.tabs.forEach(tb => { tb.html = (tb.html || '').replace(/ data-imp="(\d+)"/g, ' data-sent="$1"'); });
+          nb.syncBase = baseOf(nb);
+          nb.activeTab = nb.tabs.find(tb => tb.id === keep.activeTab) ? keep.activeTab : nb.tabs[0].id;
+          if (nb.category && !meta.categories.includes(nb.category)) meta.categories.push(nb.category);
+          handled.add(nb.id);
+        }
+        await persist(nb);
+      }
+      for (const id of (r.deleted || [])) {
+        const nb = byId.get(id);
+        if (nb && !nb.pcDeleted) { nb.pcDeleted = true; await persist(nb); }
+      }
+      // nosūtītie, ko dators neatgrieza (režīms “Telefons → Dators”, jauni projekti): telefonā saturs paliek, nosūtītais tiek atzīmēts
+      for (const c of changes) {
+        const nb = byId.get(c.id);
+        if (!nb || handled.has(c.id)) continue;
+        const s0 = status[c.id];
+        if (s0 === 'deleted') nb.pcDeleted = true;
+        else if (s0 === 'ok') {
+          const base = nb.synced ? (nb.syncBase || {}) : {};
+          nb.tabs.forEach(tb => { tb.html = markSent(tb.html, base[tb.id]); });
+          nb.synced = true; nb.syncBase = baseOf(nb);
+        } else if (s0) { nb.synced = true; nb.syncBase = baseOf(nb); }
+        else continue;
+        await persist(nb);
+      }
+      saveMeta();
+      if (current) reloadOpen(); else renderHome();
+      return { sent, got };
+    }
+
+    /* ---------- notikumi ---------- */
+    if (Store.isTauri && window.__TAURI__.event) {
+      window.__TAURI__.event.listen('sync-req', e => pcRequest(e.payload).catch(err => console.warn('sync', err)));
+      window.__TAURI__.event.listen('sync-end', e => {
+        if (!pc) return;
+        pc = null;
+        show(`${head(t('syncPhone'))}<p class="sync-bad">${e.payload === 'idle' ? t('syncIdle') : t('syncEnded')}</p>`, null);
+      });
+    }
+    return {
+      open: () => isMobile() ? phStart() : pcStart(),
+      close, isOpen,
+      /** datorā dzēsts projekts – telefons to atzīmēs kā dzēstu un vairs nesūtīs */
+      deleted(nb) {
+        if (isMobile()) { if (nb.synced) { const s = st(); if (!s.skip.includes(nb.id)) s.skip.push(nb.id); } return; }
+        const s = st();
+        if (!s.deleted.includes(nb.id)) { s.deleted.push(nb.id); }
+      }
+    };
+  })();
+
+  /* ================= TELEFONS ================= */
+  const MOBILE = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  if (MOBILE) {
+    const root = document.documentElement;
+    root.classList.add('mobile');
+    // statusa joslas augstums (ja WebView nedod env(safe-area-inset-top))
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;visibility:hidden;height:env(safe-area-inset-top,0px)';
+    document.body.appendChild(probe);
+    if (!probe.offsetHeight) root.style.setProperty('--sat', '30px');
+    probe.style.height = 'env(safe-area-inset-bottom,0px)';
+    if (!probe.offsetHeight) root.style.setProperty('--sab', '14px');
+    probe.remove();
+    // esošās vadīklas pārceļam telefona joslā – loģika paliek tā pati
+    document.querySelector('.m-slot').append($('backBtn'), $('nbTitle'));
+    document.querySelector('.m-upd-slot').append($('updBtn'));
+    $('mSearch').append(document.querySelector('.titlebar .search'));
+    const setSearch = open => {
+      $('mSearch').classList.toggle('hidden', !open);
+      $('mSearchBtn').classList.toggle('on', open);
+      if (open) {
+        if ($('search').value) $('search').dispatchEvent(new Event('input'));
+        setTimeout(() => $('search').focus(), 30);
+      } else { searchPause(); $('search').blur(); }
+    };
+    $('mSearchBtn').onclick = () => setSearch($('mSearch').classList.contains('hidden'));
+    $('mSyncBtn').onclick = () => SyncX.open();
+    document.querySelectorAll('.mode-sw [data-m=projects]').forEach(x => { x.dataset.i18n = 'modeForPc'; x.textContent = t('modeForPc'); });
+    $('mMenuBtn').onclick = () => {
+      const r = $('mMenuBtn').getBoundingClientRect();
+      const dark = document.documentElement.dataset.theme === 'dark';
+      const items = [
+        { label: dark ? t('themeLight') : t('themeDark'), icon: dark ? ICON.sun : ICON.moon, action: () => $('themeBtn').click() },
+        { label: t('language') + ` · <b>${I18n.lang.toUpperCase()}</b>`, icon: ICON.globe, action: () => {
+          menu(r.right, r.bottom + 4, Object.entries(I18n.LANGS).map(([code, l]) => ({
+            label: `<b class="lang-code${code === I18n.lang ? ' on' : ''}">${code.toUpperCase()}</b>${l.name}`,
+            action: () => { I18n.setLang(code); pref.set('lang', code); applyLang(); }
+          })));
+        } }
+      ];
+      if (current) items.push({ label: t('export'), icon: ICON.md, action: () => $('exportBtn').click() });
+      items.push('-', { label: t('about'), icon: ICON.info, action: () => $('aboutBtn').click() });
+      menu(r.right, r.bottom + 4, items);
+    };
   }
 
   loadAll().then(async () => {

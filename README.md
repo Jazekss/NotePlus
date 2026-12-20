@@ -10,6 +10,8 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 
 ## What's new
 
+**0.6.0** — **Note+ for Android** and **PC ⇄ phone sync**. On the PC press the sync button (computer + phone icon) and scan the QR code with the phone (or type the code); the phone asks you to pick the same number the PC shows, then you choose the direction: **both ways**, **phone → PC** or **PC → phone**. Phone *Notes* go to PC *Notes*, phone *For PC* projects go to PC *Projects*. The PC reviews what the phone sends (approve one by one or all); imported text is marked on the PC, and text already sent is marked green on the phone, so nothing is sent twice. Text deleted on the phone is never deleted on the PC; projects deleted on the PC are marked on the phone. Sync runs only on your local network, encrypted (AES-256-GCM), and the PC server closes when you finish or after 5 minutes idle. Android 17: allow "Nearby devices / local network" when asked.
+
 **0.5.1** — fixed "Download and install": the installer now asks Windows for administrator rights (it failed with error 740), checks the SHA-256 of the download and always takes the newest release.
 
 **0.5.0** — **Notes ⇄ Projects** switch on the home screen: *Notes* is a simple tabbed notepad, *Projects* the card dashboard (the app remembers your choice). Images can sit **left or right with text flowing beside them** (in lists they go to the right), with a button to continue below the image. Ctrl+C now copies **text only**; right-click → **Copy with images** puts text, images and the image files on the clipboard (Claude Desktop, WhatsApp, e-mail, Word). Narrow windows: the search box shrinks, minimum window size 760×520. The project icon in the title bar no longer has a coloured background.
@@ -53,6 +55,13 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 - Search box: **✕** clears it, **Esc** keeps the text but stops highlighting (Enter resumes)
 - Checks GitHub for a new version (15 s after start, then every 12 h; can be turned off in *About*) and offers to download and install it
 - **Export** a whole note or a single tab to **Markdown (.md)** or **plain text (.txt)** — images are saved to a `<name>_images` folder next to the file (folder name follows the UI language)
+
+**Phone app & sync (Android)**
+- The same editor on the phone with a compact top bar: Notes / For PC switch, search, QR sync, menu (theme, language, export, about)
+- Sync over Wi-Fi with a QR code or a typed code, confirmed by picking the matching number
+- Choose the direction each time: both ways, phone → PC, PC → phone
+- First sync: tick which PC projects to copy, with content or as empty projects to fill on the phone
+- Sent text stays marked on the phone, imported text on the PC (clear marks from the tab menu)
 
 **Window**
 - Frameless window with its own title bar: drag anywhere empty, double-click to maximize
