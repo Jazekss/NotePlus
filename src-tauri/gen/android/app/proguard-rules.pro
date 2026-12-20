@@ -23,7 +23,6 @@
 -keep class app.tauri.** { *; }
 -keep class androidx.camera.** { *; }
 -keep class com.google.mlkit.** { *; }
--dontwarn com.google.mlkit.**
 
 # Note+: JavaScript saskarne (lokālā tīkla atļauja)
--keepclassmembers class lv.noteplus.app.MainActivity$LocalNetwork { @android.webkit.JavascriptInterface <methods>; }
+-keepclassmembers class lv.noteplus.app.MainActivity$Bridge { @android.webkit.JavascriptInterface <methods>; }

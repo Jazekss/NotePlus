@@ -1808,9 +1808,22 @@
       pc = { info, confirmed: false, pending: null, result: null, phoneName: '' };
       await flushSave();
       show(`${head(t('syncPhone'), t('syncScanHint'))}
-        <div class="sync-qr">${info.svg}</div>
+        <div class="sync-qr">${info.mods ? '<canvas></canvas>' : info.svg}</div>
         <p class="sync-wait"><span class="spin"></span>${t('syncWaiting')}</p>
         <p class="sync-small">${esc(info.ip)}:${info.port} · ${t('syncFirewall')}</p>`, () => pcStop());
+      drawQr(panel.querySelector('.sync-qr canvas'), info);
+    }
+    /** QR ar veseliem ekrāna pikseļiem katram modulim – bez spraugām, ko rada mērogošana */
+    function drawQr(cv, info) {
+      if (!cv || !info.mods) return;
+      const n = info.size, q = 4, tot = n + q * 2, dpr = window.devicePixelRatio || 1;
+      const k = Math.max(2, Math.floor(260 * dpr / tot));
+      cv.width = cv.height = tot * k;
+      cv.style.width = cv.style.height = (tot * k / dpr) + 'px';
+      const g = cv.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+      g.fillStyle = '#000';
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (info.mods[y * n + x] === '1') g.fillRect((x + q) * k, (y + q) * k, k, k);
     }
     function pcStop() {
       if (!pc) return;
@@ -1967,6 +1980,12 @@
       b.querySelector('[data-a=scan]').onclick = async () => {
         try {
           try { await inv('plugin:barcode-scanner|request_permissions'); } catch (e) { }
+          const A = window.NotePlusAndroid;
+          if (A && A.scanQr) {   // savs skeneris (CameraX + iebūvētais ML Kit)
+            const v = await new Promise(res => { window.__qrResult = x => { window.__qrResult = null; res(x); }; A.scanQr(); });
+            if (v) phConnect(v);
+            return;
+          }
           const r = await inv('plugin:barcode-scanner|scan', { windowed: false, formats: ['QR_CODE'] });
           if (r && r.content) phConnect(r.content);
         } catch (e) { if (!/cancel/i.test(String(e))) toast(t('syncErr', e)); }

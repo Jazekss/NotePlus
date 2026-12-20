@@ -10,6 +10,8 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 
 ## What's new
 
+**0.6.1** — fixed **QR scanning** on the phone: Note+ now has its own camera scanner (reads the code in under a second), and the PC draws the QR code pixel-sharp. Install 0.6.1 on both the PC and the phone.
+
 **0.6.0** — **Note+ for Android** and **PC ⇄ phone sync**. On the PC press the sync button (computer + phone icon) and scan the QR code with the phone (or type the code); the phone asks you to pick the same number the PC shows, then you choose the direction: **both ways**, **phone → PC** or **PC → phone**. Phone *Notes* go to PC *Notes*, phone *For PC* projects go to PC *Projects*. The PC reviews what the phone sends (approve one by one or all); imported text is marked on the PC, and text already sent is marked green on the phone, so nothing is sent twice. Text deleted on the phone is never deleted on the PC; projects deleted on the PC are marked on the phone. Sync runs only on your local network, encrypted (AES-256-GCM), and the PC server closes when you finish or after 5 minutes idle. Android 17: allow "Nearby devices / local network" when asked.
 
 **0.5.1** — fixed "Download and install": the installer now asks Windows for administrator rights (it failed with error 740), checks the SHA-256 of the download and always takes the newest release.

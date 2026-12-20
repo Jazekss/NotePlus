@@ -71,13 +71,16 @@ rust {
     rootDirRel = "../../../"
 }
 
-// Note+: QR skenerim iebūvēts ML Kit modulis (strādā uzreiz, bez Google Play pakalpojumu lejupielādes)
-configurations.all {
-    exclude(group = "com.google.android.gms", module = "play-services-mlkit-barcode-scanning")
-}
+// Note+: QR skenerim iebūvēts ML Kit modulis (strādā uzreiz, bez Google Play pakalpojumu lejupielādes).
+// API klases nāk no play-services-mlkit-barcode-scanning – to NEDRĪKST izslēgt (citādi skeneris klusē).
 
 dependencies {
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // Note+ savs QR skeneris (MainActivity.openScanner)
+    implementation("androidx.camera:camera-core:1.5.1")
+    implementation("androidx.camera:camera-camera2:1.5.1")
+    implementation("androidx.camera:camera-lifecycle:1.5.1")
+    implementation("androidx.camera:camera-view:1.5.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")

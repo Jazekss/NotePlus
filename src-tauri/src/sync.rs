@@ -129,6 +129,8 @@ struct SyncReq {
 pub struct SyncInfo {
     qr: String,
     svg: String,
+    mods: String,
+    size: usize,
     ip: String,
     port: u16,
     token: String,
@@ -162,12 +164,12 @@ pub fn sync_start(app: tauri::AppHandle, state: tauri::State<SyncState>) -> Resu
     let (key_s, token) = (B64.encode(key), B64.encode(tok));
     let ip = lan_ip();
     let qr = format!("NPS1:{ip}:{port}:{token}:{key_s}");
-    let svg = qrcode::QrCode::with_error_correction_level(qr.as_bytes(), qrcode::EcLevel::M)
-        .map_err(|e| e.to_string())?
-        .render::<qrcode::render::svg::Color>()
-        .min_dimensions(240, 240)
-        .quiet_zone(true)
-        .build();
+    let code = qrcode::QrCode::with_error_correction_level(qr.as_bytes(), qrcode::EcLevel::M)
+        .map_err(|e| e.to_string())?;
+    // moduļu matrica ('1' = tumšs) – JS to zīmē ar veseliem ekrāna pikseļiem (SVG mērogošana radīja spraugas, skeneris nelasīja)
+    let size = code.width();
+    let mods: String = code.to_colors().iter().map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' }).collect();
+    let svg = code.render::<qrcode::render::svg::Color>().min_dimensions(240, 240).quiet_zone(true).build();
 
     let stop = Arc::new(AtomicBool::new(false));
     let waiting: Arc<Mutex<HashMap<u64, mpsc::Sender<String>>>> = Arc::default();
@@ -229,7 +231,7 @@ pub fn sync_start(app: tauri::AppHandle, state: tauri::State<SyncState>) -> Resu
         }
         let _ = app.emit("sync-end", reason);
     });
-    Ok(SyncInfo { qr, svg, ip, port, token, key: key_s })
+    Ok(SyncInfo { qr, svg, mods, size, ip, port, token, key: key_s })
 }
 
 fn sync_stop_inner(state: &SyncState) {
