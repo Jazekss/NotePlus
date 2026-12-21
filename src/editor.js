@@ -142,7 +142,8 @@ const Editor = (() => {
     page.innerHTML = '<div class="page-inner"><div class="gutter"></div><div class="curline"></div><div class="tblock-hl"></div>' +
       `<button class="tb-copy" title="${t('copyBlock')}">${ICON_COPY}</button>` +
       `<button class="img-next" title="${t('imgNext')}"><svg viewBox="0 0 24 24"><path d="M9 10 4 15l5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg></button>` +
-      '<div class="editor" contenteditable="true" spellcheck="false"></div></div>';
+      '<div class="row-hl"></div>' +
+      '<div class="editor" contenteditable="true" spellcheck="false"></div><div class="img-strip"></div></div>';
     const gutter = page.querySelector('.gutter');
     const curline = page.querySelector('.curline');
     const ed = page.querySelector('.editor');
@@ -150,6 +151,8 @@ const Editor = (() => {
     const tbHl = page.querySelector('.tblock-hl');
     const tbCopy = page.querySelector('.tb-copy');
     const imgNextBtn = page.querySelector('.img-next');
+    const strip = page.querySelector('.img-strip');
+    const rowHl = page.querySelector('.row-hl');
     ed.innerHTML = initialHTML || '';
 
     const widths = new WeakMap();
@@ -209,8 +212,9 @@ const Editor = (() => {
         tbl.classList.add('np-table');
         if (tbl.parentNode === ed && !tbl.nextSibling) ed.appendChild(newLine());
       });
+      fixSideImgs();
       ed.querySelectorAll('img').forEach(img => {
-        if (!img.parentNode.classList.contains('img-wrap')) {
+        if (!img.parentNode.classList.contains('img-wrap') && !img.parentNode.classList.contains('np-simg')) {
           const w = document.createElement('span');
           w.className = 'img-wrap';
           img.replaceWith(w);
@@ -273,6 +277,7 @@ const Editor = (() => {
         html += `<span style="top:${Math.round(l.top + (l.h - 12) / 2)}px">${i + 1}</span>`;
       });
       gutter.innerHTML = html;
+      renderStrip();
       updateCurrent();
       if (opts.onStats) opts.onStats(stats());
     }
@@ -390,6 +395,8 @@ const Editor = (() => {
       const block = blockOf(r.startContainer, ed);
       if (!block || !['DIV', 'P'].includes(block.tagName) || block.parentNode !== ed) return false;
       const pr = textBefore(block, r);
+      const sideSp = rowSideImgs(block);
+      if (sideSp.length) pr.setStartAfter(sideSp[sideSp.length - 1]);
       const full = pr.toString();
       if (!/[  ]$/.test(full)) return false;
       const t = full.slice(0, -1);
@@ -655,6 +662,7 @@ const Editor = (() => {
           const c = el.cloneNode(true);
           c.removeAttribute('data-copied');
           c.querySelectorAll('[data-copied]').forEach(x => x.removeAttribute('data-copied'));
+          c.querySelectorAll('.np-simg').forEach(x => x.remove());   // dublē tikai tekstu, attēli paliek oriģinālajai rindai
           last.after(c);
           last = c;
         });
@@ -701,47 +709,225 @@ const Editor = (() => {
         fr.readAsDataURL(file);
       });
     }
+    /* ---------- attēli sānu joslā: piesaistīti rindai (saraksta punktam), nevis vietai tekstā ----------
+     * Datos: rindas sākumā slēpts <span class="np-simg" contenteditable="false"><img></span>.
+     * Josla labajā malā (.img-strip) ir tikai skats, ko pārzīmē pēc katras izmaiņas. */
+    const SIDE = 'np-simg';
+    function rowOf(node) {
+      if (!node || node === ed || !ed.contains(node)) return null;
+      return closest(node, '.cblock', ed) || closest(node, 'li', ed) || closest(node, 'tr', ed) || topLevel(node, ed);
+    }
+    /** Rinda, kurā drīkst glabāt attēlu (nevis <ul>, <table>, <hr> u.tml.) */
+    function usableRow(row) {
+      if (!row || row.nodeType !== 1) return null;
+      if (row.matches('ul,ol')) return row.querySelector('li') || null;
+      if (row.tagName === 'TABLE') return row.rows[0] || null;
+      if (row.tagName === 'HR' || row.classList.contains(SIDE)) return usableRow(row.previousElementSibling) || null;
+      return row;
+    }
+    function caretRow() {
+      const r = rangeIn(ed);
+      const n = r && (r.startContainer === ed ? (ed.childNodes[r.startOffset] || ed.lastChild) : r.startContainer);
+      return usableRow(rowOf(n));
+    }
+    const sideHost = row => row.tagName === 'TR' ? (row.cells[0] || row) : row;
+    const rowSideImgs = row => [...sideHost(row).children].filter(c => c.classList.contains(SIDE));
+    /** Ieliek attēlu rindas sākumā (aiz citiem tās attēliem) – tā Enter rindas vidū/beigās to neaiznes uz jauno rindu */
+    function placeSide(span, row) {
+      const host = sideHost(row);
+      let at = host.firstChild;
+      while (at && at !== span && at.nodeType === 1 && at.classList.contains(SIDE)) at = at.nextSibling;
+      if (at === span) return;
+      host.insertBefore(span, at);
+    }
+    function makeSide(src) {
+      const s = document.createElement('span');
+      s.className = SIDE;
+      s.setAttribute('contenteditable', 'false');
+      s.innerHTML = `<img src="${src}" alt="">`;
+      return s;
+    }
+    /** Pēc ielādes / ielīmēšanas: katrs attēls savas rindas sākumā (insertHTML mēdz tos izcelt ārpus rindas) */
+    function fixSideImgs() {
+      ed.querySelectorAll('.' + SIDE).forEach(s => {
+        s.setAttribute('contenteditable', 'false');
+        s.removeAttribute('style');
+        s.removeAttribute('data-copied');
+        if (!s.querySelector('img')) { s.remove(); return; }
+        let row;
+        if (s.parentNode === ed) {
+          let nb = s.nextElementSibling;
+          while (nb && nb.classList.contains(SIDE)) nb = nb.nextElementSibling;
+          row = usableRow(nb) || usableRow(s.previousElementSibling);
+          if (!row) { row = newLine(); ed.appendChild(row); }
+        } else row = usableRow(rowOf(s));
+        if (row) placeSide(s, row);
+      });
+      known = [...ed.querySelectorAll('.' + SIDE)];
+    }
+
+    /* drošības tīkls: ja rindu apvieno (Backspace) vai izdzēš, tās attēli pāriet uz rindu, kurā paliek kursors.
+     * Ctrl+Z (pārlūka atsaukšana) attēlus atliek atpakaļ pats – tad neko nedarām. */
+    let known = [];
+    const userRemoved = new WeakSet();
+    function rescueSide(inputType) {
+      const lost = inputType === 'historyUndo' ? [] : known.filter(s => !s.isConnected && !userRemoved.has(s));
+      if (lost.length) {
+        let row = caretRow() || usableRow(ed.firstElementChild);
+        if (!row) { row = newLine(); ed.appendChild(row); }
+        lost.forEach(s => placeSide(s, row));
+      }
+      known = [...ed.querySelectorAll('.' + SIDE)];
+    }
+
+    /* attēlu darbības (ielikt / noņemt) – Ctrl+Z tās atsauc, kamēr pēc tām nav labots teksts */
+    let imgOps = [];
+    function undoImgOp() {
+      const op = imgOps.pop();
+      if (!op) return false;
+      if (op.type === 'add') { userRemoved.add(op.span); op.span.remove(); }
+      else {
+        const row = op.row && op.row.isConnected ? op.row : caretRow() || usableRow(ed.firstElementChild);
+        if (row) { userRemoved.delete(op.span); placeSide(op.span, row); }
+      }
+      known = [...ed.querySelectorAll('.' + SIDE)];
+      hideRowHl();
+      changed();
+      return true;
+    }
+
     async function insertImageFile(file) {
       if (!file || !file.type.startsWith('image/')) return;
-      const { src, w } = await readImage(file);
-      const disp = Math.min(w, 520);
+      const { src } = await readImage(file);
       if (!rangeIn(ed)) caretTo(ed.lastElementChild || ed, true);
-      const r0 = rangeIn(ed);
-      const li = r0 && closest(r0.startContainer, 'li', ed);
-      const blk = r0 && (li || blockOf(r0.startContainer, ed));
-      const empty = blk && !blk.textContent.replace(/\u00a0/g, '').trim() && !blk.querySelector('img');
-      const inCell = r0 && closest(r0.startContainer, 'td,th', ed);
-      const fl = inCell ? '' : li ? ' fr' : empty ? ' fl' : '';
-      const w0 = fl ? Math.min(disp, 260) : disp;
-      if (fl && r0) {
-        // peldošs attēls – ievietojam paši (insertHTML sarakstā mēdz noņemt apvalku)
-        const span = document.createElement('span');
-        span.className = 'img-wrap' + fl;
-        span.contentEditable = 'false';
-        span.style.width = w0 + 'px';
-        span.innerHTML = `<img src="${src}" alt="">${RING}`;
-        r0.deleteContents();
-        if (li && !empty) {
-          // sarakstā – punkta sākumā (pēc citiem attēliem), lai attēli stāv blakus un sākas ar pirmo rindu; kursors paliek vietā
-          let at = li.firstChild;
-          while (at && at.nodeType === 1 && at.classList.contains('img-wrap')) at = at.nextSibling;
-          li.insertBefore(span, at);
-          const s0 = sel(); s0.removeAllRanges(); s0.addRange(r0);
-        } else {
-          if (empty) { blk.innerHTML = ''; blk.appendChild(span); }
-          else r0.insertNode(span);
-          // kursors aiz attēla, lai var uzreiz rakstīt tekstu blakus
-          let br = span.nextSibling;
-          if (!br || (br.nodeType === 3 && !br.data)) { br = document.createElement('br'); span.after(br); }
-          const rc = document.createRange();
-          rc.setStartAfter(span); rc.collapse(true);
-          const s0 = sel(); s0.removeAllRanges(); s0.addRange(rc);
-        }
-      } else {
-        exec('insertHTML', `<span class="img-wrap" contenteditable="false" style="width:${w0}px"><img src="${src}" alt="">${RING}</span>&nbsp;`);
-      }
+      const r = rangeIn(ed);
+      const keep = r && r.cloneRange();
+      let row = caretRow();
+      if (!row) { row = newLine(); ed.appendChild(row); }
+      const span = makeSide(src);
+      placeSide(span, row);
+      if (keep) { const s = sel(); s.removeAllRanges(); s.addRange(keep); }
+      imgOps.push({ type: 'add', span });
+      known = [...ed.querySelectorAll('.' + SIDE)];
+      changed();
+    }
+    function removeSide(span) {
+      const row = rowOf(span);
+      userRemoved.add(span);
+      span.remove();
+      imgOps.push({ type: 'remove', span, row });
+      known = [...ed.querySelectorAll('.' + SIDE)];
+      hideRowHl();
+      changed();
+    }
+    /** Vecs attēls tekstā -> uz sānu joslu (tai pašai rindai) */
+    function imgToSide(w) {
+      const img = w.querySelector('img');
+      const row = usableRow(rowOf(w));
+      if (!img || !row) return;
+      const span = makeSide(img.getAttribute('src'));
+      w.remove();
+      placeSide(span, row);
+      if (!row.textContent.trim() && !row.querySelector('br,.img-wrap') && row.tagName !== 'TR' && !row.classList.contains('cblock')) row.appendChild(document.createElement('br'));
       normalize(false);
       changed();
+    }
+    function allImgsToSide() { ed.querySelectorAll('.img-wrap').forEach(imgToSide); }
+
+    /* ---------- josla: sīktēli ar rindas numuru ---------- */
+    const thumbOf = new WeakMap();
+    function listMark(li) {
+      const list = li.parentNode;
+      if (!list || list.tagName !== 'OL') return null;
+      let n = +(list.getAttribute('start') || 1);
+      for (const c of list.children) { if (c === li) break; if (c.tagName === 'LI') n++; }
+      const st = getComputedStyle(list).listStyleType;
+      const letter = (i, up) => { let s = ''; while (i > 0) { i--; s = String.fromCharCode(97 + (i % 26)) + s; i = Math.floor(i / 26); } return up ? s.toUpperCase() : s; };
+      const roman = i => { let s = ''; [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']].forEach(([v, r]) => { while (i >= v) { s += r; i -= v; } }); return s; };
+      if (/alpha|latin/.test(st)) return letter(n, st.startsWith('upper'));
+      if (/roman/.test(st)) return st.startsWith('upper') ? roman(n).toUpperCase() : roman(n);
+      return String(n);
+    }
+    function parentItem(li) {
+      const list = li.parentNode;
+      if (!list || !list.matches || !list.matches('ul,ol')) return null;
+      if (list.parentNode && list.parentNode.tagName === 'LI') return list.parentNode;
+      const prev = list.previousElementSibling;
+      return prev && prev.tagName === 'LI' && list.parentNode.matches('ul,ol') ? prev : null;
+    }
+    /** Numurēta saraksta punkts -> "1." / "1.a" / "2.3" (treknrakstā); cita rinda -> rindas numurs (gaišs) */
+    function rowLabel(row) {
+      if (row && row.tagName === 'LI' && listMark(row)) {
+        const chain = [];
+        for (let li = row; li; li = parentItem(li)) { const m = listMark(li); if (m) chain.unshift(m); }
+        return { text: chain.length === 1 ? chain[0] + '.' : chain.join('.'), list: true };
+      }
+      const pre = row && row.classList.contains('cblock') ? row.querySelector('pre') : null;
+      const i = lines.findIndex(l => pre ? (l.el === pre && !l.idx) : l.el === row);
+      return { text: i >= 0 ? String(i + 1) : '?', list: false };
+    }
+    function renderStrip() {
+      const spans = [...ed.querySelectorAll('.' + SIDE)];
+      if (!spans.length && !strip.firstChild) { page.classList.remove('has-strip'); return; }
+      const want = [];
+      spans.forEach(s => {
+        const img = s.querySelector('img');
+        if (!img) return;
+        let th = thumbOf.get(s);
+        if (!th) {
+          th = document.createElement('div');
+          th.className = 'sthumb';
+          th.innerHTML = `<img alt="" draggable="false"><b class="sthumb-n"></b><button class="sthumb-x" title="${t('imgRemove')}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+          th.firstChild.src = img.getAttribute('src');
+          th._span = s;
+          thumbOf.set(s, th);
+        }
+        const lab = rowLabel(rowOf(s));
+        const n = th.querySelector('.sthumb-n');
+        if (n.textContent !== lab.text) n.textContent = lab.text;
+        n.classList.toggle('list', lab.list);
+        th.title = t('imgOfRow', lab.text);
+        want.push(th);
+      });
+      if (want.length !== strip.children.length || want.some((th, i) => strip.children[i] !== th)) strip.replaceChildren(...want);
+      page.classList.toggle('has-strip', want.length > 0);
+      strip.style.height = page.clientHeight + 'px';
+    }
+    function showRowHl(row) {
+      if (!row || !row.isConnected) return hideRowHl();
+      const pr = pageInner.getBoundingClientRect(), er = ed.getBoundingClientRect(), r = row.getBoundingClientRect();
+      let bottom = r.bottom;
+      const sub = row.tagName === 'LI' && [...row.children].find(c => c.matches('ul,ol'));
+      if (sub) bottom = sub.getBoundingClientRect().top;
+      const left = row.tagName === 'LI' ? r.left - 22 : r.left - 6;
+      rowHl.style.display = 'block';
+      rowHl.style.top = (r.top - pr.top - 2) + 'px';
+      rowHl.style.height = (bottom - r.top + 4) + 'px';
+      rowHl.style.left = Math.max(er.left - pr.left + 4, left - pr.left) + 'px';
+      rowHl.style.width = (Math.min(er.right - 20, r.right + 6) - Math.max(er.left + 4, left)) + 'px';
+    }
+    function hideRowHl() { rowHl.style.display = 'none'; }
+    strip.addEventListener('mousedown', e => e.preventDefault());   // kursors redaktorā paliek vietā
+    strip.addEventListener('mouseover', e => {
+      const th = e.target.closest('.sthumb');
+      if (th) showRowHl(rowOf(th._span));
+    });
+    strip.addEventListener('mouseleave', hideRowHl);
+    strip.addEventListener('click', e => {
+      const th = e.target.closest('.sthumb');
+      if (!th || !th._span.isConnected) return;
+      if (e.target.closest('.sthumb-x')) { removeSide(th._span); return; }
+      openLightbox(th._span.querySelector('img').getAttribute('src'), true);
+    });
+    /** Vai atlase aizņem kaut daļu no rindas redzamā satura (ne tikai robežu) */
+    function rowTouched(row, r) {
+      const a = document.createRange();
+      const sp = rowSideImgs(row);
+      if (sp.length) a.setStartAfter(sp[sp.length - 1]); else a.setStart(sideHost(row), 0);
+      const sub = row.tagName === 'LI' && [...row.children].find(c => c.matches('ul,ol'));
+      if (sub) a.setEndBefore(sub); else a.setEnd(row, row.childNodes.length);
+      const lt = (n1, o1, n2, o2) => { const x = document.createRange(); x.setStart(n1, o1); return x.comparePoint(n2, o2) === 1; };
+      return lt(a.startContainer, a.startOffset, r.endContainer, r.endOffset) && lt(r.startContainer, r.startOffset, a.endContainer, a.endOffset);
     }
 
     /* lielais skats pēc 1 s virs attēla */
@@ -887,6 +1073,8 @@ const Editor = (() => {
     }
     ed.addEventListener('keydown', hideTb);
     ed.addEventListener('input', e => {
+      rescueSide(e.inputType || '');
+      if (!/^history/.test(e.inputType || '')) imgOps = [];
       if (/List|outdent|indent/i.test(e.inputType || '')) liftLists();
       if (e.inputType === 'insertText' && e.data && /[  ]$/.test(e.data) && e.data.length === 1) tryAutoFormat();
       if (!ed.firstChild || ed.innerHTML === '<br>') {
@@ -953,7 +1141,15 @@ const Editor = (() => {
       e.clipboardData.setData('text/html', '<!--noteplus:' + token + '-->' + c.htmlNoImg);
       e.clipboardData.setData('text/plain', c.text || s.toString());
       e.preventDefault();
-      if (cut) { exec('delete'); }
+      if (cut) {
+        const gone = [...ed.querySelectorAll('.' + SIDE)].filter(sp => {
+          const i = [...sp.parentNode.childNodes].indexOf(sp);
+          return r.isPointInRange(sp.parentNode, i) && r.isPointInRange(sp.parentNode, i + 1);
+        });
+        gone.forEach(sp => userRemoved.add(sp));
+        exec('delete');
+        gone.forEach(sp => { if (sp.isConnected) userRemoved.delete(sp); });
+      }
     }
 
     /** Atlases fragments starpliktuvei: html (ar attēliem), html bez attēliem, teksts ar numuriem, attēli */
@@ -988,11 +1184,19 @@ const Editor = (() => {
       div.querySelectorAll('.arming').forEach(x => x.classList.remove('arming'));
       div.querySelectorAll('[data-copied]').forEach(x => { x.removeAttribute('data-copied'); x.removeAttribute('title'); });
       const html = div.innerHTML;
-      const images = [...div.querySelectorAll('img')].map(i => i.getAttribute('src')).filter(Boolean);
+      // attēli: sānu joslas attēli no visām skartajām rindām + veci attēli tekstā (dokumenta secībā)
+      const images = [...ed.querySelectorAll('img')].filter(img => {
+        const sp = img.parentNode.classList.contains(SIDE) ? img.parentNode : null;
+        if (sp) { const row = rowOf(sp); return !!row && rowTouched(row, r); }
+        return r.intersectsNode(img);
+      }).map(i => i.getAttribute('src')).filter(Boolean);
+      // citām programmām HTML: sānu attēls kā parasts <img> (bez slēpšanas klases)
+      const ext = div.cloneNode(true);
+      ext.querySelectorAll('.' + SIDE).forEach(sp => { const im = sp.querySelector('img'); if (im) { im.style.maxWidth = '320px'; sp.replaceWith(im); } else sp.remove(); });
       const bare = div.cloneNode(true);
-      bare.querySelectorAll('.img-wrap, img').forEach(x => x.remove());
+      bare.querySelectorAll('.img-wrap, img, .' + SIDE).forEach(x => x.remove());
       const text = Exporter.nodesToText([...bare.childNodes]).replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
-      return { html, htmlNoImg: bare.innerHTML, text, images };
+      return { html, htmlExt: ext.innerHTML, htmlNoImg: bare.innerHTML, text, images };
     }
 
     /** “Kopēt ar attēliem” – atgriež atlasi (vai null) un atzīmē to kā nokopētu */
@@ -1006,7 +1210,7 @@ const Editor = (() => {
       clipMem = { token, html: c.html };
       const marks = [...ed.children].filter(ch => r.intersectsNode(ch) && !(ch.matches('div,p') && !ch.textContent.trim() && !ch.querySelector('img')));
       markCopied(marks);
-      return { ...c, mark: '<!--noteplus:' + token + '-->' };
+      return { ...c, html: c.htmlExt, mark: '<!--noteplus:' + token + '-->' };
     }
     ed.addEventListener('copy', e => handleCopy(e, false));
     ed.addEventListener('cut', e => handleCopy(e, true));
@@ -1059,6 +1263,7 @@ const Editor = (() => {
 
       if (ctrl) {
         const k = e.code;
+        if (!e.shiftKey && k === 'KeyZ' && imgOps.length) { e.preventDefault(); undoImgOp(); return; }
         if (!e.shiftKey && k === 'KeyB') { e.preventDefault(); exec('bold'); return; }
         if (!e.shiftKey && k === 'KeyI') { e.preventDefault(); exec('italic'); return; }
         if (!e.shiftKey && k === 'KeyU') { e.preventDefault(); exec('underline'); return; }
@@ -1113,7 +1318,7 @@ const Editor = (() => {
       }
       if (e.key === 'Backspace' && r && r.collapsed) {
         const li = currentLi();
-        if (li && !textBefore(li, r).toString().length && !li.querySelector('img')) {
+        if (li && !textBefore(li, r).toString().length && !li.querySelector('.img-wrap')) {
           // Backspace saraksta punkta sākumā -> atpakaļ uz parastu rindu
           e.preventDefault();
           exec('outdent');
@@ -1155,6 +1360,9 @@ const Editor = (() => {
       insertCblock,
       insertImageFile,
       copyRich,
+      imgToSide,
+      allImgsToSide,
+      hasInlineImgs() { return !!ed.querySelector('.img-wrap'); },
       lineBelowImage,
       imgWrapMode,
       insertTable,
@@ -1197,16 +1405,20 @@ const Editor = (() => {
   /* ---------- lielais attēla skats ---------- */
   const lb = document.getElementById('lightbox');
   const lbImg = lb.querySelector('img');
-  let lbStart = null;
-  function openLightbox(src) {
+  let lbStart = null, lbSticky = false;
+  /** sticky: atvērts ar klikšķi (sānu josla) – aizveras tikai ar klikšķi Note+ logā vai Esc, ne no peles kustības */
+  function openLightbox(src, sticky = false) {
     lbImg.src = src;
     lb.classList.remove('hidden');
+    lb.classList.toggle('sticky', sticky);
+    lbSticky = sticky;
     lbStart = null;
   }
   function closeLightbox() { lb.classList.add('hidden'); lbImg.removeAttribute('src'); }
   lb.addEventListener('click', closeLightbox);
-  lb.addEventListener('wheel', closeLightbox, { passive: true });
+  lb.addEventListener('wheel', () => { if (!lbSticky) closeLightbox(); }, { passive: true });
   lb.addEventListener('mousemove', e => {
+    if (lbSticky) return;
     // aizveras, kad pele aiziet prom no attēla
     if (!lbStart) { lbStart = [e.clientX, e.clientY]; return; }
     const r = lbImg.getBoundingClientRect();

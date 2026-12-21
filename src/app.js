@@ -15,6 +15,8 @@
     info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>',
     imgL: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="8" height="8" rx="1"/><path d="M14 6h7M14 10h7M3 17h18M3 21h12"/></svg>',
     imgR: '<svg viewBox="0 0 24 24"><rect x="13" y="5" width="8" height="8" rx="1"/><path d="M3 6h7M3 10h7M3 17h18M3 21h12"/></svg>',
+    paste: '<svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/></svg>',
+    selAll: '<svg viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M9 9h6v6H9z"/></svg>',
     cut: '<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>',
     edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
     img: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 17-5-5-9 8"/></svg>',
@@ -362,6 +364,8 @@
     catch (e) { notebooks = []; toast(t('loadFailed', e)); }
     meta = await Store.loadMeta();
     if (!Array.isArray(meta.categories)) meta.categories = [];
+    // 0.6.0 sinhronizācija telefonā ielika kategoriju sarakstā tikai ID tekstu – tādi ieraksti tiek izmesti
+    meta.categories = meta.categories.filter(c => c && typeof c === 'object' && c.id);
     notebooks.forEach(nb => { if (!nb.tabs || !nb.tabs.length) nb.tabs = [{ id: uid(), title: t('defaultTab'), html: '' }]; });
     metaReady = true;
     syncPrefs();
@@ -437,9 +441,38 @@
     } catch (e) { toast(t('restoreFailed', e)); }
   }
   function saveMeta() { Store.saveMeta(meta).catch(e => toast(t('saveFailed', e))); }
+  /** Pievieno trūkstošās kategorijas (no sinhronizācijas) – vienmēr objekti {id, name} */
+  function mergeCats(cats) {
+    (cats || []).forEach(c => {
+      if (!c || typeof c !== 'object' || !c.id) return;
+      const mine = meta.categories.find(x => x.id === c.id);
+      if (!mine) meta.categories.push({ id: c.id, name: c.name || '' });
+    });
+  }
   const catOf = nb => (nb.category && meta.categories.some(c => c.id === nb.category)) ? nb.category : null;
 
-  let dragNb = null;
+  let dragNb = null, dragCat = null;
+  /** Kategorijas pārvilkšana: kur ievietot (pirms/pēc sekcijas) */
+  function catDropPos(sec, e) {
+    if (!sec.dataset.cat) return 'after';            // nešķirotie vienmēr augšā
+    const r = sec.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2 ? 'before' : 'after';
+  }
+  function clearCatDrop() { document.querySelectorAll('.cat.drop-before, .cat.drop-after, .cat.cat-dragging, .ghost-cat.drop-before').forEach(x => x.classList.remove('drop-before', 'drop-after', 'cat-dragging')); }
+  function dropCat(targetId, pos) {
+    const cat = dragCat;
+    dragCat = null;
+    clearCatDrop();
+    if (!cat) return;
+    const list = meta.categories.filter(c => c !== cat);
+    let at = targetId === undefined ? list.length : !targetId ? 0 : list.findIndex(c => c.id === targetId) + (pos === 'after' ? 1 : 0);
+    if (at < 0) at = list.length;
+    list.splice(at, 0, cat);
+    if (list.every((c, i) => c === meta.categories[i])) return;
+    meta.categories = list;
+    saveMeta();
+    renderHome();
+  }
   function renderHome() {
     const q = current ? '' : activeQuery().trim().toLowerCase();
     const sort = $('sortSel').value;
@@ -469,6 +502,10 @@
         const nameBtn = head.querySelector('.cat-name');
         nameBtn.onclick = () => { const r = nameBtn.getBoundingClientRect(); catMenu(cat, r.left, r.bottom + 4); };
         head.oncontextmenu = e => { e.preventDefault(); catMenu(cat, e.clientX, e.clientY); };
+        // visu kategoriju var pārvilkt aiz nosaukuma augšup / lejup
+        head.draggable = !q;
+        head.ondragstart = e => { dragCat = cat; dragNb = null; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'cat:' + cat.id); sec.classList.add('cat-dragging'); };
+        head.ondragend = () => { dragCat = null; clearCatDrop(); };
         sec.appendChild(head);
       }
       const grid = document.createElement('div');
@@ -484,10 +521,19 @@
       if (cat.id && !items.length) grid.innerHTML = `<div class="drop-hint">${t('dropHere')}</div>`;
       sec.appendChild(grid);
       // pārvilkšana uz kategoriju
-      sec.ondragover = e => { if (dragNb) { e.preventDefault(); sec.classList.add('drop'); } };
-      sec.ondragleave = e => { if (!sec.contains(e.relatedTarget)) sec.classList.remove('drop'); };
+      sec.ondragover = e => {
+        if (dragCat) {
+          e.preventDefault();
+          const pos = catDropPos(sec, e);
+          if (!sec.classList.contains('drop-' + pos)) { clearCatDrop(); sec.classList.add('drop-' + pos); }
+          return;
+        }
+        if (dragNb) { e.preventDefault(); sec.classList.add('drop'); }
+      };
+      sec.ondragleave = e => { if (!sec.contains(e.relatedTarget)) sec.classList.remove('drop', 'drop-before', 'drop-after'); };
       sec.ondrop = e => {
         e.preventDefault();
+        if (dragCat) { dropCat(cat.id, catDropPos(sec, e)); return; }
         sec.classList.remove('drop');
         if (!dragNb) return;
         const nb = dragNb;
@@ -500,11 +546,16 @@
       box.appendChild(sec);
     });
     if (q && !list.length) box.innerHTML = `<div class="empty-state">${t('noResults', esc(q))}</div>`;
-    if (!q && document.documentElement.classList.contains('mobile')) {
+    if (!q) {
+      // josla pašā apakšā – jauna kategorija (arī vieta, kur nomest kategoriju, lai tā būtu pēdējā)
       const g = document.createElement('button');
       g.className = 'ghost-cat';
+      g.title = t('addCategoryTitle');
       g.innerHTML = `<span class="cat-line"></span><span class="gc-name">${ICON.plus || '+'} ${esc(t('addCategory'))}</span><span class="cat-line"></span>`;
       g.onclick = addCategory;
+      g.ondragover = e => { if (dragCat) { e.preventDefault(); if (!g.classList.contains('drop-before')) { clearCatDrop(); g.classList.add('drop-before'); } } };
+      g.ondragleave = () => g.classList.remove('drop-before');
+      g.ondrop = e => { e.preventDefault(); if (dragCat) dropCat(undefined, 'end'); };
       box.appendChild(g);
     }
     box.scrollTop = scroll;
@@ -803,6 +854,7 @@
           { label: t('exportTabTxt'), icon: ICON.txt, action: () => exportNote(current, tab, 'txt') },
           { label: t('importAsTab'), icon: ICON.importF, action: () => importPicked() },
           ed ? { label: t('clearCopied'), icon: ICON.eraser, action: () => { ed.api.clearCopied(); tab.lastCopied = 0; renderTabs(); } } : null,
+          ed && ed.api.hasInlineImgs() ? { label: t('allImgsToSide'), icon: ICON.img, action: () => ed.api.allImgsToSide() } : null,
           ed && /data-(imp|sent)=/.test(ed.html()) ? { label: t(document.documentElement.classList.contains('mobile') ? 'clearSent' : 'clearImport'), icon: ICON.eraser, action: () => ed.api.clearImported() } : null,
           '-',
           { label: t('deleteTab'), icon: ICON.trash, danger: true, action: () => deleteTab(tab) }
@@ -1155,29 +1207,141 @@
     if (!box || !box.contains(r.commonAncestorContainer)) return [];
     return [
       { label: t('copyTextOnly'), icon: ICON.copy, action: () => document.execCommand('copy') },
-      { label: t('copyWithImages'), icon: ICON.img, action: copyWithImages },
+      { label: t(document.documentElement.classList.contains('mobile') ? 'copyWithImages' : 'copyWithImagesKey'), icon: ICON.img, action: copyWithImages },
       { label: t('cut'), icon: ICON.cut, action: () => document.execCommand('cut') }
     ];
   }
+
+  /* ---- starpliktuve savai konteksta izvēlnei (WebView noklusētā izvēlne – Atpakaļ/Pārlādēt/Drukāt – netiek rādīta) ---- */
+  const isMobileUI = () => document.documentElement.classList.contains('mobile');
+  async function dataUrlToPng(url) {
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext('2d').drawImage(img, 0, 0);
+    const b = await new Promise(r => c.toBlob(r, 'image/png'));
+    return new File([b], 'image.png', { type: 'image/png' });
+  }
+  async function clipSnapshot() {
+    const out = { text: '', html: '', files: [] };
+    if (Store.isTauri) {
+      // Windows starpliktuvi nolasa Rust (navigator.clipboard.read WebView2 parādītu atļaujas logu)
+      try {
+        const c = await window.__TAURI__.core.invoke('clip_read');
+        out.text = c.text || ''; out.html = c.html || '';
+        if (c.image) { try { out.files.push(await dataUrlToPng(c.image)); } catch (e) { /* nederīgs attēls */ } }
+      } catch (e) { /* nav pieejams (piem., Android) */ }
+      return out.text || out.html || out.files.length ? out : null;
+    }
+    try {
+      let items;
+      try { items = await navigator.clipboard.read({ unsanitized: ['text/html'] }); } catch (e) { items = await navigator.clipboard.read(); }
+      for (const it of items) for (const ty of it.types) {
+        const b = await it.getType(ty);
+        if (ty === 'text/plain') out.text = await b.text();
+        else if (ty === 'text/html') out.html = await b.text();
+        else if (ty.startsWith('image/')) out.files.push(new File([b], 'image.' + ty.split('/')[1], { type: ty }));
+      }
+    } catch (e) {
+      try { out.text = await navigator.clipboard.readText(); } catch (e2) { /* nav atļaujas */ }
+    }
+    return out.text || out.html || out.files.length ? out : null;
+  }
+  /** Ielīmē redaktorā tāpat kā Ctrl+V (redaktora paste apstrādātājs: attēli -> josla, Note+ saturs ar attēliem) */
+  function pasteSnapshot(snap, target) {
+    const dt = new DataTransfer();
+    if (snap.text) dt.setData('text/plain', snap.text);
+    if (snap.html) dt.setData('text/html', snap.html);
+    snap.files.forEach(f => dt.items.add(f));
+    target.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }
+  function setRange(r) {
+    const n = r.startContainer.nodeType === 3 ? r.startContainer.parentNode : r.startContainer;
+    const host = n.closest && n.closest('[contenteditable="true"]');
+    if (host) host.focus({ preventScroll: true });
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  /** Redaktora izvēlne: ar atlasi – Kopēt / Kopēt ar attēliem / Izgriezt / Dzēst; vienmēr – Ielīmēt (ja ir ko) un Atlasīt visu */
+  async function editorMenu(x, y, extra) {
+    const ed = Editor.active;
+    if (!ed) return;
+    const s = getSelection();
+    const r0 = s.rangeCount && ed.ed.contains(s.getRangeAt(0).commonAncestorContainer) ? s.getRangeAt(0).cloneRange() : null;
+    const has = !!(r0 && !r0.collapsed);
+    const snap = await clipSnapshot();
+    const keep = fn => () => { if (r0) setRange(r0); fn(); };
+    menu(x, y, [
+      ...(has ? [
+        { label: t('copyPlain'), icon: ICON.copy, action: keep(() => document.execCommand('copy')) },
+        { label: t('copyWithImagesKey'), icon: ICON.img, action: keep(copyWithImages) },
+        { label: t('cut'), icon: ICON.cut, action: keep(() => document.execCommand('cut')) },
+        { label: t('delete'), icon: ICON.trash, action: keep(() => { document.execCommand('delete'); ed.api.changed(); }) }
+      ] : []),
+      snap ? { label: t('paste'), icon: ICON.paste, action: () => {
+        if (r0) setRange(r0); else ed.focus();
+        const sr = getSelection().rangeCount ? getSelection().getRangeAt(0) : null;
+        const host = sr && (sr.startContainer.nodeType === 3 ? sr.startContainer.parentNode : sr.startContainer);
+        pasteSnapshot(snap, (host && host.closest && host.closest('.editor')) || ed.ed);
+      } } : null,
+      { label: t('selectAll'), icon: ICON.selAll, action: () => { const r = document.createRange(); r.selectNodeContents(ed.ed); setRange(r); ed.ed.focus({ preventScroll: true }); const ss = getSelection(); ss.removeAllRanges(); ss.addRange(r); } },
+      ...(extra && extra.length ? ['-', ...extra] : [])
+    ]);
+  }
+  /** Teksta lauku izvēlne (meklēšana, dialogi) */
+  async function inputMenu(inp, x, y) {
+    const has = inp.selectionStart !== inp.selectionEnd;
+    const snap = await clipSnapshot();
+    const st = inp.selectionStart, en = inp.selectionEnd;
+    const keep = fn => () => { inp.focus(); inp.setSelectionRange(st, en); fn(); };
+    menu(x, y, [
+      has ? { label: t('copyPlain'), icon: ICON.copy, action: keep(() => document.execCommand('copy')) } : null,
+      has ? { label: t('cut'), icon: ICON.cut, action: keep(() => document.execCommand('cut')) } : null,
+      snap && snap.text ? { label: t('paste'), icon: ICON.paste, action: keep(() => document.execCommand('insertText', false, snap.text.replace(/\r?\n/g, ' '))) } : null,
+      { label: t('selectAll'), icon: ICON.selAll, action: () => { inp.focus(); inp.select(); } }
+    ]);
+  }
+  /** Sākuma ekrāns (Projekti): labais klikšķis tukšā vietā – jauns projekts tajā kategorijā, kur klikšķināts */
+  function homeMenu(x, y) {
+    let cat = null;
+    $('cards').querySelectorAll('section.cat').forEach(sec => { if (sec.getBoundingClientRect().top <= y) cat = sec.dataset.cat || null; });
+    const c = cat && meta.categories.find(k => k.id === cat);
+    menu(x, y, [
+      { label: t('newProject') + (c ? ` – ${esc(c.name)}` : ''), icon: ICON.plus, action: () => newNotebook(c ? c.id : null) }
+    ]);
+  }
+  window.addEventListener('contextmenu', e => {
+    if (e.defaultPrevented || isMobileUI()) return;
+    e.preventDefault();
+    const tg = e.target.closest ? e.target : e.target.parentNode;
+    const inp = tg.closest('textarea, input:not([type]), input[type=text], input[type=search]');
+    if (inp && !inp.disabled && !inp.readOnly) { inputMenu(inp, e.clientX, e.clientY); return; }
+    if (document.body.classList.contains('mode-home') && tg.closest('#home') && !tg.closest('.card, .cat-head, button, select, .ghost-cat, .dd') && !document.querySelector('.modal-bg:not(.hidden), .modal:not(.hidden)')) homeMenu(e.clientX, e.clientY);
+  });
 
   /* konteksta izvēlne redaktorā: iezīmētam tekstam – kopēšana; tabulas šūnā – arī tabulas darbības */
   $('editorWrap').addEventListener('contextmenu', e => {
     const td = e.target.closest && e.target.closest('.editor td, .editor th');
     const selItems = Editor.active && e.target.closest && e.target.closest('.editor') && !e.target.closest('pre') ? selectionItems() : [];
     const iw = e.target.closest && e.target.closest('.editor .img-wrap');
+    const desk = !isMobileUI();
+    if (desk) e.preventDefault();
+    if (desk && (e.target.closest('.img-strip') || !Editor.active)) return;
     if (iw && Editor.active) {
       e.preventDefault();
       const api = Editor.active.api, cur = iw.classList.contains('fl') ? 'fl' : iw.classList.contains('fr') ? 'fr' : '';
       const mark = m => cur === m ? ' ✓' : '';
-      menu(e.clientX, e.clientY, [
+      (desk ? (x, y, items) => editorMenu(x, y, items) : menu)(e.clientX, e.clientY, [
         { label: t('imgWrapLeft') + mark('fl'), icon: ICON.imgL, action: () => api.imgWrapMode(iw, 'fl') },
         { label: t('imgWrapRight') + mark('fr'), icon: ICON.imgR, action: () => api.imgWrapMode(iw, 'fr') },
         { label: t('imgWrapNone') + mark(''), icon: ICON.img, action: () => api.imgWrapMode(iw, '') },
         '-',
-        { label: t('imgNext'), icon: ICON.down, action: () => api.lineBelowImage(iw) }
+        { label: t('imgNext'), icon: ICON.down, action: () => api.lineBelowImage(iw) },
+        { label: t('imgToSide'), icon: ICON.imgR, action: () => api.imgToSide(iw) }
       ]);
       return;
     }
+    if (desk && !td) { editorMenu(e.clientX, e.clientY); return; }
     if (!td && selItems.length) { e.preventDefault(); menu(e.clientX, e.clientY, selItems); return; }
     if (!td || !Editor.active) return;
     e.preventDefault();
@@ -1189,8 +1353,8 @@
       s.removeAllRanges(); s.addRange(r);
     }
     const run = a => () => ed.api.tableCmd(a);
-    menu(e.clientX, e.clientY, [
-      ...(selItems.length ? [...selItems, '-'] : []),
+    (desk ? (x, y, items) => editorMenu(x, y, items) : menu)(e.clientX, e.clientY, [
+      ...(selItems.length && !desk ? [...selItems, '-'] : []),
       { label: t('rowAbove'), icon: ICON.up, action: run('rowAbove') },
       { label: t('rowBelow'), icon: ICON.down, action: run('rowBelow') },
       { label: t('colLeft'), icon: ICON.colL, action: run('colLeft') },
@@ -1542,6 +1706,7 @@
       const n = current.tabs.length;
       switchTab(current.tabs[(i + (e.shiftKey ? -1 : 1) + n) % n].id);
     }
+    else if (ctrl && e.shiftKey && e.code === 'KeyC' && Editor.active && e.target.closest && e.target.closest('.editor')) { e.preventDefault(); copyWithImages(); }
     else if (ctrl && e.shiftKey && e.code === 'KeyH') { e.preventDefault(); setColor('back', lastBack); }
     else if (e.altKey && !e.ctrlKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
     else if (e.key === 'BrowserBack') { e.preventDefault(); goBack(); }
@@ -1931,7 +2096,8 @@
           nb = { ...x.ch, tabs: [] };
           if (x.ch.notes) nb.kind = 'notes';
           delete nb.notes; delete nb.isNew; delete nb.n;
-          if (nb.category && !meta.categories.includes(nb.category)) nb.category = null;
+          mergeCats(d.cats);
+          if (nb.category && !meta.categories.some(c => c.id === nb.category)) nb.category = null;
           notebooks.push(nb);
         }
         x.ch.tabs.forEach(tb => {
@@ -1956,7 +2122,7 @@
       });
       if (d.dir === 'toPc') out.length = 0;
       pc.summary = { added, sent: out.filter(o => !have.has(o.as)).length };
-      pc.result = { items: status, notebooks: out, deleted: s.deleted.filter(id => have.has(id)) };
+      pc.result = { items: status, notebooks: out, cats: meta.categories, deleted: s.deleted.filter(id => have.has(id)) };
       show(`${head(t('syncPhone'))}<p class="sync-ok">${t('syncSentWait')}</p><p class="sync-wait"><span class="spin"></span></p>`);
       renderAfterSync();
     }
@@ -2107,7 +2273,7 @@
         // telefona izmaiņas, kas šoreiz NETIEK sūtītas – tās nedrīkst pārrakstīt ar datora versiju
         const sentIds = new Set(changes.map(c => c.id));
         ph.unsent = new Set(phChanges().filter(c => c.n > 0 && !sentIds.has(c.id)).map(c => c.id));
-        await call('push', { changes, have: dir === 'toPc' ? [] : have, want: dir === 'toPc' ? {} : want, notesId: notes ? notes.id : null, first: !!first, dir });
+        await call('push', { changes, have: dir === 'toPc' ? [] : have, want: dir === 'toPc' ? {} : want, notesId: notes ? notes.id : null, first: !!first, dir, cats: meta.categories });
         let r;
         for (let i = 0; i < 600; i++) {   // līdz 10 min gaidām apstiprinājumu datorā
           await new Promise(res => setTimeout(res, 1000));
@@ -2129,6 +2295,7 @@
     async function phApply(r, changes) {
       if (current && appMode !== 'notes') await closeNotebook(true);
       else if (current) await flushSave();
+      mergeCats(r.cats);   // kategorijas ar nosaukumiem no datora
       const status = r.items || {};
       const unsent = ph.unsent || new Set();
       let got = 0;
@@ -2143,7 +2310,6 @@
           nb = { ...pcNb, id: o.as, synced: true, syncShell: !!o.shell };
           nb.tabs.forEach(tb => { tb.html = (tb.html || '').replace(/ data-imp="(\d+)"/g, ' data-sent="$1"'); });
           nb.syncBase = o.shell ? Object.fromEntries(nb.tabs.map(tb => [tb.id, []])) : baseOf(nb);
-          if (nb.category && !meta.categories.includes(nb.category)) { meta.categories.push(nb.category); }
           if (!nb.tabs.length) nb.tabs = [{ id: uid(), title: t('defaultTab'), html: '' }];
           nb.activeTab = nb.tabs[0].id;
           notebooks.push(nb);
@@ -2163,7 +2329,6 @@
           nb.tabs.forEach(tb => { tb.html = (tb.html || '').replace(/ data-imp="(\d+)"/g, ' data-sent="$1"'); });
           nb.syncBase = baseOf(nb);
           nb.activeTab = nb.tabs.find(tb => tb.id === keep.activeTab) ? keep.activeTab : nb.tabs[0].id;
-          if (nb.category && !meta.categories.includes(nb.category)) meta.categories.push(nb.category);
           handled.add(nb.id);
         }
         await persist(nb);

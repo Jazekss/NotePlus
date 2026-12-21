@@ -180,6 +180,10 @@ body.mode-nb .search.has-q input { padding-right: 128px; }
 .cat { border-radius: 12px; padding: 4px 0 8px; transition: background .12s; }
 .cat.drop { background: var(--accent-soft); outline: 1px dashed var(--accent); outline-offset: 2px; }
 .cat-head { display: flex; align-items: center; gap: 12px; margin: 14px 0 10px; }
+.cat-head[draggable="true"] .cat-name { cursor: grab; }
+.cat.cat-dragging { opacity: .45; }
+.cat.drop-before { box-shadow: 0 -3px 0 -1px var(--accent); }
+.cat.drop-after { box-shadow: 0 3px 0 -1px var(--accent); }
 .cat-line { flex: 1; height: 1px; background: var(--line); }
 .cat-name {
   border: 0; background: transparent; color: var(--text-2); font-size: 12px; font-weight: 600; letter-spacing: .4px;
@@ -626,8 +630,14 @@ html.mobile .cards.v-small .grid, html.mobile .cards.v-medium .grid { grid-templ
 html.mobile .cards.v-large .grid { grid-template-columns: 1fr; }
 @media (max-width: 340px) { html.mobile .cards.v-medium .grid { grid-template-columns: 1fr; } }
 .ghost-cat { display: flex; align-items: center; gap: 12px; width: 100%; margin: 18px 0 6px; padding: 0; border: 0; background: transparent; color: var(--text-3); }
-.ghost-cat .gc-name { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px dashed var(--line); border-radius: 8px; font-size: 12px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; }
-.ghost-cat:active .gc-name { border-color: var(--accent); color: var(--accent); }
+.ghost-cat .gc-name {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px; border-radius: 8px; font-size: 12px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase;
+  box-shadow: 0 0 0 1px var(--line), 0 2px 10px rgba(0, 0, 0, .18); background: var(--bg-2); transition: color .12s, box-shadow .12s, transform .12s;
+}
+.ghost-cat:hover .gc-name { color: var(--text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, var(--line)), 0 3px 14px rgba(0, 0, 0, .25); }
+.ghost-cat:active .gc-name { color: var(--accent); transform: scale(.97); }
+.ghost-cat { margin: 22px 0 18px; }
+.ghost-cat.drop-before { box-shadow: 0 -3px 0 -1px var(--accent); }
 .ghost-cat svg { width: 13px; height: 13px; }
 /* piezīme */
 html.mobile .toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -692,3 +702,48 @@ html.mobile .sync-box { width: calc(100vw - 20px); }
 .editor [data-sent] { background: color-mix(in srgb, #2f9e44 9%, transparent); box-shadow: inset 3px 0 0 color-mix(in srgb, #2f9e44 70%, transparent); border-radius: 3px; }
 .editor [data-sent]:not(ul):not(ol) { padding-left: 8px; }
 .editor :is(ul, ol)[data-sent] { box-shadow: -8px 0 0 -5px color-mix(in srgb, #2f9e44 70%, transparent); background: none; }
+
+/* ================= attēli sānu joslā (rindai piesaistīti sīktēli) ================= */
+.editor .np-simg { display: none; }
+.editor li:has(> .np-simg) { min-height: 1.6em; }
+.img-strip {
+  display: none; flex: none; width: 88px; box-sizing: border-box; padding: 10px 8px 24px; gap: 8px; flex-direction: column; align-items: center;
+  position: sticky; top: 0; align-self: flex-start; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
+  border-left: 1px solid var(--line-2); background: var(--panel); z-index: 2;
+}
+.page.has-strip .img-strip { display: flex; }
+.page.has-strip .editor { padding-right: 18px; }
+.sthumb {
+  position: relative; flex: none; width: 72px; height: 54px; border-radius: 6px; overflow: hidden; cursor: zoom-in;
+  background: var(--bg-3); box-shadow: 0 0 0 1px var(--line); transition: box-shadow .12s, transform .12s;
+}
+.sthumb:hover { box-shadow: 0 0 0 1.5px var(--accent); }
+.sthumb:active { transform: scale(.96); }
+.sthumb img { width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+.sthumb-n {
+  position: absolute; left: 3px; bottom: 3px; padding: 2px 4px; border-radius: 4px; pointer-events: none;
+  font: 400 11px/1 var(--font-mono); color: var(--text-3); background: color-mix(in srgb, var(--panel) 88%, transparent);
+}
+.sthumb-n.list { font-weight: 700; font-size: 12px; color: var(--text); }
+.sthumb-x {
+  position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border: 0; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; background: rgba(0, 0, 0, .6); color: #fff; opacity: 0; transition: opacity .12s, background .12s; cursor: pointer;
+}
+.sthumb-x svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+.sthumb:hover .sthumb-x { opacity: 1; }
+.sthumb-x:hover { background: #e5484d; }
+.row-hl {
+  position: absolute; display: none; pointer-events: none; z-index: 2; border-radius: 6px;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+html.mobile .img-strip { width: 60px; padding: 8px 5px 24px; gap: 6px; }
+html.mobile .sthumb { width: 50px; height: 42px; }
+html.mobile .sthumb-x { opacity: 1; width: 16px; height: 16px; }
+.page.has-strip .tb-copy { right: 100px; }
+.page.has-strip .tblock-hl { right: 94px; }
+html.mobile .page.has-strip .tb-copy { right: 70px; }
+html.mobile .page.has-strip .tblock-hl { right: 66px; }
+
+/* UI teksts nav iezīmējams – tikai redaktora saturs un teksta lauki */
+body { -webkit-user-select: none; user-select: none; }
+.editor, input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: text; user-select: text; }

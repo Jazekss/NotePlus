@@ -20,6 +20,15 @@ const Exporter = (() => {
     return ctx.md ? `![${name}](<${path}>)` : `[${t('image1')}: ${path}]`;
   }
 
+  /** Rindas sānu joslas attēli (v0.6.2) – eksportā rindas beigās; teksta kopēšanā (bez ctx.images) – izlaižam */
+  function sideRefs(el, ctx) {
+    if (!ctx || !ctx.images || el.nodeType !== 1) return '';
+    const host = el.tagName === 'TR' ? el.cells[0] : el;
+    if (!host) return '';
+    const refs = [...host.children].filter(c => c.classList.contains('np-simg')).map(sp => imgRef(sp, ctx)).filter(Boolean);
+    return refs.length ? ' ' + refs.join(' ') : '';
+  }
+
   function inline(node, ctx) {
     let out = '';
     for (const n of node.childNodes) {
@@ -27,7 +36,7 @@ const Exporter = (() => {
       if (n.nodeType !== 1) continue;
       const tag = n.tagName;
       if (tag === 'BR') { out += NL; continue; }
-      if (tag === 'UL' || tag === 'OL' || tag === 'svg' || tag === 'BUTTON') continue;
+      if (tag === 'UL' || tag === 'OL' || tag === 'svg' || tag === 'BUTTON' || n.classList.contains('np-simg')) continue;
       if (n.classList.contains('img-wrap') || tag === 'IMG') { out += imgRef(n, ctx); continue; }
       if (tag === 'DIV' || tag === 'P') { if (out && !out.endsWith(NL)) out += NL; out += inline(n, ctx); continue; }
       let inner = inline(n, ctx);
@@ -73,7 +82,7 @@ const Exporter = (() => {
         mark = a + '. ';
       } else mark = '- ';
       idx++;
-      const text = inline(ch, ctx).split(NL).join(NL + pad + ' '.repeat(mark.length));
+      const text = (inline(ch, ctx) + sideRefs(ch, ctx)).split(NL).join(NL + pad + ' '.repeat(mark.length));
       out.push({ k: 'list', s: pad + mark + text });
       ch.querySelectorAll(':scope > ul, :scope > ol').forEach(sub => listLines(sub, depth + 1, ctx, out));
     }
@@ -96,12 +105,14 @@ const Exporter = (() => {
         }
         if (ctx.md) out.push({ k: 'code', s: '```' + (el.dataset.kind === 'cmd' ? 'sh' : '') + NL + code + NL + '```' });
         else out.push({ k: 'code', s: code });
+        const sr = sideRefs(el, ctx).trim();
+        if (sr) out.push({ k: 'text', s: sr });
       } else if (tag === 'UL' || tag === 'OL') {
         listLines(el, 0, ctx, out);
       } else if (tag === 'TABLE' || tag === 'TBODY' || tag === 'THEAD' || tag === 'TR') {
         const rows = tag === 'TR' ? [el] : [...el.querySelectorAll('tr')];
         const cells = rows.map(tr => [...tr.children].filter(c => /^T[DH]$/.test(c.tagName))
-          .map(td => inline(td, ctx).replace(/\s*\n\s*/g, ' ').trim()));
+          .map((td, i) => (inline(td, ctx) + (i ? '' : sideRefs(tr, ctx))).replace(/\s*\n\s*/g, ' ').trim()));
         if (!cells.length) continue;
         if (ctx.md) {
           const n = Math.max(...cells.map(r => r.length));
@@ -109,12 +120,13 @@ const Exporter = (() => {
           out.push({ k: 'table', s: [line(cells[0]), '|' + ' --- |'.repeat(n), ...cells.slice(1).map(line)].join(NL) });
         } else cells.forEach(r => out.push({ k: 'table', s: r.join(' | ') }));
       } else if (/^H[1-6]$/.test(tag)) {
-        const t = inline(el, ctx).trim();
+        const t = (inline(el, ctx) + sideRefs(el, ctx)).trim();
         out.push({ k: 'head', s: ctx.md ? '#'.repeat(+tag[1]) + ' ' + t : t });
       } else if (tag === 'HR') {
         out.push({ k: 'hr', s: ctx.md ? '---' : '----------' });
       } else {
-        const t = inline(el, ctx);
+        const sr = sideRefs(el, ctx);
+        const t = sr ? inline(el, ctx).replace(/\s+$/, '') + sr : inline(el, ctx);
         if (!t.trim()) out.push({ k: 'empty', s: '' });
         else t.split(NL).forEach(line => out.push({ k: 'text', s: line }));
       }

@@ -517,13 +517,81 @@ fn copy_rich(text: String, html: String, images: Vec<String>) -> Result<usize, S
     Ok(files.len())
 }
 
+/// Starpliktuves saturs Note+ konteksta izvēlnes “Ielīmēt” (navigator.clipboard.read WebView2 prasītu atļauju).
+/// image – data: URL (PNG vai BMP no CF_DIB), html – CF_HTML sākot no <html>.
+#[derive(serde::Serialize, Default)]
+struct ClipData { text: String, html: String, image: String }
+
+#[tauri::command]
+fn clip_read() -> ClipData { clip::get() }
+
 #[cfg(windows)]
 mod clip {
     use std::path::PathBuf;
+    use base64::{engine::general_purpose::STANDARD, Engine};
     use windows_sys::Win32::Foundation::{GlobalFree, POINT};
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
-    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-    use windows_sys::Win32::System::Ole::{CF_HDROP, CF_UNICODETEXT};
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData};
+    use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
+    use windows_sys::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
+
+    unsafe fn grab(fmt: u32) -> Option<Vec<u8>> {
+        if IsClipboardFormatAvailable(fmt) == 0 { return None; }
+        let h = GetClipboardData(fmt);
+        if h.is_null() { return None; }
+        let p = GlobalLock(h) as *const u8;
+        if p.is_null() { return None; }
+        let n = GlobalSize(h);
+        let v = std::slice::from_raw_parts(p, n).to_vec();
+        GlobalUnlock(h);
+        Some(v)
+    }
+
+    pub fn get() -> super::ClipData {
+        let mut out = super::ClipData::default();
+        unsafe {
+            let mut open = false;
+            for _ in 0..20 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 { open = true; break; }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            if !open { return out; }
+            if let Some(b) = grab(CF_UNICODETEXT as u32) {
+                let w: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                out.text = String::from_utf16_lossy(&w);
+            }
+            let hf = RegisterClipboardFormatW(wide("HTML Format").as_ptr());
+            if hf != 0 {
+                if let Some(b) = grab(hf) {
+                    let s = String::from_utf8_lossy(&b).trim_end_matches('\0').to_string();
+                    out.html = match s.find("<html").or_else(|| s.find("<!--StartFragment")) { Some(i) => s[i..].to_string(), None => s };
+                }
+            }
+            let pf = RegisterClipboardFormatW(wide("PNG").as_ptr());
+            if let Some(b) = if pf != 0 { grab(pf) } else { None } {
+                out.image = format!("data:image/png;base64,{}", STANDARD.encode(&b));
+            } else if let Some(dib) = grab(CF_DIB as u32) {
+                // DIB -> BMP fails (14 baitu galvene); pikseļu nobīde = galvene + krāsu tabula
+                if dib.len() > 40 {
+                    let hsz = u32::from_le_bytes([dib[0], dib[1], dib[2], dib[3]]) as usize;
+                    let bits = u16::from_le_bytes([dib[14], dib[15]]) as usize;
+                    let comp = u32::from_le_bytes([dib[16], dib[17], dib[18], dib[19]]);
+                    let used = u32::from_le_bytes([dib[32], dib[33], dib[34], dib[35]]) as usize;
+                    let masks = if comp == 3 && hsz == 40 { 12 } else { 0 };
+                    let pal = if used > 0 { used * 4 } else if bits <= 8 { (1usize << bits) * 4 } else { 0 };
+                    let off = 14 + hsz + masks + pal;
+                    let mut bmp = Vec::with_capacity(dib.len() + 14);
+                    bmp.extend_from_slice(b"BM");
+                    bmp.extend_from_slice(&((dib.len() + 14) as u32).to_le_bytes());
+                    bmp.extend_from_slice(&[0, 0, 0, 0]);
+                    bmp.extend_from_slice(&(off as u32).to_le_bytes());
+                    bmp.extend_from_slice(&dib);
+                    out.image = format!("data:image/bmp;base64,{}", STANDARD.encode(&bmp));
+                }
+            }
+            CloseClipboard();
+        }
+        out
+    }
     use windows_sys::Win32::UI::Shell::DROPFILES;
 
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
@@ -582,6 +650,7 @@ mod clip {
 }
 #[cfg(not(windows))]
 mod clip {
+    pub fn get() -> super::ClipData { super::ClipData::default() }
     pub fn set(_t: &str, _h: &str, _f: &[std::path::PathBuf]) -> Result<(), String> { Err("Tikai Windows".into()) }
 }
 
@@ -683,6 +752,7 @@ pub fn run() {
             open_url,
             download_update,
             copy_rich,
+            clip_read,
             sync::sync_start,
             sync::sync_code,
             sync::sync_stop,
