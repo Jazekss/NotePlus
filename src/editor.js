@@ -4,6 +4,8 @@ const Editor = (() => {
   const ICON_COPY = '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
   const ICON_OK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>';
   const ICON_TRASH = '<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+  const ICON_COPYALL = '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h10"/><path d="M11 12h7M11 15h7M11 18h4"/></svg>';
+  const ICON_COPYSEL = '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h10"/><path d="m11.5 14.5 2.2 2.2 4-4.2"/></svg>';
   const RING = '<svg class="hover-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>';
   const MARK = '<!--noteplus-->';
   /* Pēdējā kopija ar attēliem – lai, ielīmējot atpakaļ Note+, attēli saglabājas,
@@ -143,7 +145,10 @@ const Editor = (() => {
       `<button class="tb-copy" title="${t('copyBlock')}">${ICON_COPY}</button>` +
       `<button class="img-next" title="${t('imgNext')}"><svg viewBox="0 0 24 24"><path d="M9 10 4 15l5 5"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></svg></button>` +
       '<div class="row-hl"></div>' +
-      '<div class="editor" contenteditable="true" spellcheck="false"></div><div class="img-strip"></div></div>';
+      '<div class="editor" contenteditable="true" spellcheck="false"></div>' +
+      '<div class="img-strip"><div class="strip-head">' +
+      `<button data-s="all">${ICON_COPYALL}</button><button data-s="sel">${ICON_COPYSEL}</button><button data-s="del">${ICON_TRASH}</button>` +
+      '</div><div class="strip-list"></div></div></div>';
     const gutter = page.querySelector('.gutter');
     const curline = page.querySelector('.curline');
     const ed = page.querySelector('.editor');
@@ -152,6 +157,7 @@ const Editor = (() => {
     const tbCopy = page.querySelector('.tb-copy');
     const imgNextBtn = page.querySelector('.img-next');
     const strip = page.querySelector('.img-strip');
+    const stripList = strip.querySelector('.strip-list');
     const rowHl = page.querySelector('.row-hl');
     ed.innerHTML = initialHTML || '';
 
@@ -250,8 +256,10 @@ const Editor = (() => {
       const base = ed.getBoundingClientRect().top;
       lines = [];
       const push = (el, top, h, extra) => lines.push(Object.assign({ el, top, h }, extra));
-      for (const ch of ed.children) {
-        if (ch.matches('ul,ol')) {
+      const walk = ch => {
+        if (isWrap(ch)) [...ch.children].forEach(walk);   // ielīmēts bloks: numurējam tā iekšējās rindas
+        else if (ch.classList.contains(SIDE)) return;
+        else if (ch.matches('ul,ol')) {
           ch.querySelectorAll('li').forEach(li => push(li, li.getBoundingClientRect().top - base, lh(li)));
         } else if (ch.tagName === 'TABLE') {
           [...ch.rows].forEach(tr => {
@@ -271,7 +279,8 @@ const Editor = (() => {
           const cs = getComputedStyle(ch);
           push(ch, ch.getBoundingClientRect().top - base + parseFloat(cs.paddingTop || 0), lh(ch));
         }
-      }
+      };
+      [...ed.children].forEach(walk);
       let html = '';
       lines.forEach((l, i) => {
         html += `<span style="top:${Math.round(l.top + (l.h - 12) / 2)}px">${i + 1}</span>`;
@@ -304,7 +313,7 @@ const Editor = (() => {
         curIdx = lines.findIndex(l => l.el === pre && l.idx === idx);
       } else {
         const li = closest(node, 'li', ed);
-        const target = li || closest(node, 'tr', ed) || topLevel(node, ed);
+        const target = li || closest(node, 'tr', ed) || closest(node, ROW_BLOCK, ed) || topLevel(node, ed);
         curIdx = lines.findIndex(l => l.el === target);
       }
       if (curIdx >= 0 && spans[curIdx]) spans[curIdx].classList.add('cur');
@@ -713,9 +722,12 @@ const Editor = (() => {
      * Datos: rindas sākumā slēpts <span class="np-simg" contenteditable="false"><img></span>.
      * Josla labajā malā (.img-strip) ir tikai skats, ko pārzīmē pēc katras izmaiņas. */
     const SIDE = 'np-simg';
+    /* insertHTML ielīmētās rindas ietin vēl vienā <div> – par rindu uzskatām tuvāko bloku, nevis ietinumu */
+    const ROW_BLOCK = 'div,p,h1,h2,h3,blockquote';
+    const isWrap = el => el.matches('div,blockquote') && !el.classList.contains('cblock') && [...el.children].some(c => c.matches(ROW_BLOCK + ',ul,ol,table'));
     function rowOf(node) {
       if (!node || node === ed || !ed.contains(node)) return null;
-      return closest(node, '.cblock', ed) || closest(node, 'li', ed) || closest(node, 'tr', ed) || topLevel(node, ed);
+      return closest(node, '.cblock', ed) || closest(node, 'li', ed) || closest(node, 'tr', ed) || closest(node, ROW_BLOCK, ed) || topLevel(node, ed);
     }
     /** Rinda, kurā drīkst glabāt attēlu (nevis <ul>, <table>, <hr> u.tml.) */
     function usableRow(row) {
@@ -723,6 +735,7 @@ const Editor = (() => {
       if (row.matches('ul,ol')) return row.querySelector('li') || null;
       if (row.tagName === 'TABLE') return row.rows[0] || null;
       if (row.tagName === 'HR' || row.classList.contains(SIDE)) return usableRow(row.previousElementSibling) || null;
+      if (isWrap(row)) return usableRow([...row.children].find(c => c.matches(ROW_BLOCK + ',ul,ol,table')));
       return row;
     }
     function caretRow() {
@@ -755,7 +768,7 @@ const Editor = (() => {
         s.removeAttribute('data-copied');
         if (!s.querySelector('img')) { s.remove(); return; }
         let row;
-        if (s.parentNode === ed) {
+        if (s.parentNode === ed || isWrap(s.parentNode)) {
           let nb = s.nextElementSibling;
           while (nb && nb.classList.contains(SIDE)) nb = nb.nextElementSibling;
           row = usableRow(nb) || usableRow(s.previousElementSibling);
@@ -787,8 +800,7 @@ const Editor = (() => {
       if (!op) return false;
       if (op.type === 'add') { userRemoved.add(op.span); op.span.remove(); }
       else {
-        const row = op.row && op.row.isConnected ? op.row : caretRow() || usableRow(ed.firstElementChild);
-        if (row) { userRemoved.delete(op.span); placeSide(op.span, row); }
+        restoreSide(op.items);
       }
       known = [...ed.querySelectorAll('.' + SIDE)];
       hideRowHl();
@@ -811,11 +823,25 @@ const Editor = (() => {
       known = [...ed.querySelectorAll('.' + SIDE)];
       changed();
     }
-    function removeSide(span) {
-      const row = rowOf(span);
-      userRemoved.add(span);
-      span.remove();
-      imgOps.push({ type: 'remove', span, row });
+    function restoreSide(items) {
+      items.forEach(({ span, row }) => {
+        if (span.isConnected) return;
+        const to = row && row.isConnected ? row : caretRow() || usableRow(ed.firstElementChild);
+        if (to) { userRemoved.delete(span); placeSide(span, to); }
+      });
+    }
+    /** Noņem attēlus (vienu vai iezīmētos); atsauc ar Ctrl+Z vai pogu paziņojumā (telefonā Ctrl+Z nav) */
+    function removeSide(spans) {
+      const op = { type: 'remove', items: spans.map(span => ({ span, row: rowOf(span) })) };
+      spans.forEach(s => { userRemoved.add(s); picked.delete(s); s.remove(); });
+      imgOps.push(op);
+      if (opts.onImgRemoved) opts.onImgRemoved(spans.length, () => {
+        const i = imgOps.indexOf(op);
+        if (i >= 0) imgOps.splice(i, 1);
+        restoreSide(op.items);
+        known = [...ed.querySelectorAll('.' + SIDE)];
+        changed();
+      });
       known = [...ed.querySelectorAll('.' + SIDE)];
       hideRowHl();
       changed();
@@ -836,6 +862,19 @@ const Editor = (() => {
 
     /* ---------- josla: sīktēli ar rindas numuru ---------- */
     const thumbOf = new WeakMap();
+    const picked = new Set();      // iezīmētie attēli (tikai skatam, netiek saglabāts)
+    const srcOf = s => s.querySelector('img').getAttribute('src');
+    const pickedNow = () => [...ed.querySelectorAll('.' + SIDE)].filter(s => picked.has(s));
+    function paintPicked() {
+      const n = pickedNow().length;
+      for (const th of stripList.children) th.classList.toggle('picked', picked.has(th._span));
+      strip.classList.toggle('has-picked', n > 0);
+      strip.querySelectorAll('.strip-head button').forEach(b => {
+        const k = b.dataset.s;
+        b.disabled = k !== 'all' && !n;
+        b.title = t(k === 'all' ? 'imgCopyAll' : k === 'sel' ? 'imgCopySel' : 'imgRemoveSel') + (k !== 'all' && n ? ` (${n})` : '');
+      });
+    }
     function listMark(li) {
       const list = li.parentNode;
       if (!list || list.tagName !== 'OL') return null;
@@ -868,7 +907,7 @@ const Editor = (() => {
     }
     function renderStrip() {
       const spans = [...ed.querySelectorAll('.' + SIDE)];
-      if (!spans.length && !strip.firstChild) { page.classList.remove('has-strip'); return; }
+      if (!spans.length && !stripList.firstChild) { page.classList.remove('has-strip'); return; }
       const want = [];
       spans.forEach(s => {
         const img = s.querySelector('img');
@@ -877,7 +916,7 @@ const Editor = (() => {
         if (!th) {
           th = document.createElement('div');
           th.className = 'sthumb';
-          th.innerHTML = `<img alt="" draggable="false"><b class="sthumb-n"></b><button class="sthumb-x" title="${t('imgRemove')}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
+          th.innerHTML = `<img alt="" draggable="false"><b class="sthumb-n"></b><button class="sthumb-b sthumb-p" title="${t('imgPick')}"><svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg></button><button class="sthumb-b sthumb-c" title="${t('imgCopy')}">${ICON_COPY}</button><button class="sthumb-b sthumb-x" title="${t('imgRemove')}"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>`;
           th.firstChild.src = img.getAttribute('src');
           th._span = s;
           thumbOf.set(s, th);
@@ -889,9 +928,10 @@ const Editor = (() => {
         th.title = t('imgOfRow', lab.text);
         want.push(th);
       });
-      if (want.length !== strip.children.length || want.some((th, i) => strip.children[i] !== th)) strip.replaceChildren(...want);
+      if (want.length !== stripList.children.length || want.some((th, i) => stripList.children[i] !== th)) stripList.replaceChildren(...want);
       page.classList.toggle('has-strip', want.length > 0);
-      strip.style.height = page.clientHeight + 'px';
+      strip.style.setProperty('--strip-h', page.clientHeight + 'px');   // telefonā stāvus josla ir ieraksta apakšā (CSS)
+      paintPicked();
     }
     function showRowHl(row) {
       if (!row || !row.isConnected) return hideRowHl();
@@ -914,9 +954,22 @@ const Editor = (() => {
     });
     strip.addEventListener('mouseleave', hideRowHl);
     strip.addEventListener('click', e => {
+      const hb = e.target.closest('.strip-head button');
+      if (hb) {
+        if (hb.disabled) return;
+        if (hb.dataset.s === 'del') return removeSide(pickedNow());
+        const list = hb.dataset.s === 'all' ? [...ed.querySelectorAll('.' + SIDE)] : pickedNow();
+        return opts.onCopyImages && opts.onCopyImages(list.map(srcOf));
+      }
       const th = e.target.closest('.sthumb');
-      if (!th || !th._span.isConnected) return;
-      if (e.target.closest('.sthumb-x')) { removeSide(th._span); return; }
+      if (!th) {   // telefonā: pieskāriens tukšumam zem attēliem – turpināt rakstīt beigās
+        if (document.documentElement.classList.contains('mobile') && ed.lastElementChild) caretTo(ed.lastElementChild, true);
+        return;
+      }
+      if (!th._span.isConnected) return;
+      if (e.target.closest('.sthumb-x')) { removeSide([th._span]); return; }
+      if (e.target.closest('.sthumb-c')) { if (opts.onCopyImages) opts.onCopyImages([srcOf(th._span)]); return; }
+      if (e.target.closest('.sthumb-p')) { picked.has(th._span) ? picked.delete(th._span) : picked.add(th._span); paintPicked(); return; }
       openLightbox(th._span.querySelector('img').getAttribute('src'), true);
     });
     /** Vai atlase aizņem kaut daļu no rindas redzamā satura (ne tikai robežu) */
@@ -1153,7 +1206,7 @@ const Editor = (() => {
     }
 
     /** Atlases fragments starpliktuvei: html (ar attēliem), html bez attēliem, teksts ar numuriem, attēli */
-    function buildClip(r) {
+    function buildClip(r, withRow) {
       // numurētiem sarakstiem saglabājam īstos numurus (arī, ja kopē no saraksta vidus)
       const numbered = [];
       ed.querySelectorAll('ol').forEach(ol => {
@@ -1183,6 +1236,14 @@ const Editor = (() => {
       div.querySelectorAll('[data-npn]').forEach(x => x.removeAttribute('data-npn'));
       div.querySelectorAll('.arming').forEach(x => x.classList.remove('arming'));
       div.querySelectorAll('[data-copied]').forEach(x => { x.removeAttribute('data-copied'); x.removeAttribute('title'); });
+      // atlase sākas rindas tekstā, t.i., aiz slēptajiem attēliem – pieliekam tos pirmajai rindai
+      const first = withRow && usableRow(rowOf(r.startContainer));
+      if (first && rowTouched(first, r)) {
+        const miss = rowSideImgs(first).filter(x => !r.intersectsNode(x));
+        let host = div;
+        while (host.firstElementChild && host.firstChild === host.firstElementChild && host.firstElementChild.matches(ROW_BLOCK + ',ul,ol,li')) host = host.firstElementChild;
+        host.prepend(...miss.map(x => x.cloneNode(true)));
+      }
       const html = div.innerHTML;
       // attēli: sānu joslas attēli no visām skartajām rindām + veci attēli tekstā (dokumenta secībā)
       const images = [...ed.querySelectorAll('img')].filter(img => {
@@ -1205,9 +1266,9 @@ const Editor = (() => {
       if (!s.rangeCount || s.isCollapsed) return null;
       const r = s.getRangeAt(0);
       if (!ed.contains(r.commonAncestorContainer)) return null;
-      const c = buildClip(r);
+      const c = buildClip(r, true);
       const token = clipToken();
-      clipMem = { token, html: c.html };
+      clipMem = { token, html: c.html, files: c.images.length };
       const marks = [...ed.children].filter(ch => r.intersectsNode(ch) && !(ch.matches('div,p') && !ch.textContent.trim() && !ch.querySelector('img')));
       markCopied(marks);
       return { ...c, html: c.htmlExt, mark: '<!--noteplus:' + token + '-->' };
@@ -1219,6 +1280,13 @@ const Editor = (() => {
       const cd = e.clipboardData;
       const files = [...cd.files].filter(f => f.type.startsWith('image/'));
       const ownHtml = (cd.getData('text/html') || '').includes('<!--noteplus');
+      // “Kopēt ar attēliem”: ja starpliktuvē ir faili, Chromium tekstu un HTML lapai neatdod – ņemam no atmiņas
+      const ownRich = !ownHtml && clipMem && clipMem.files && files.length === clipMem.files && files.every(f => /^Note\+_\d+\./.test(f.name));
+      if (ownRich) {
+        e.preventDefault();
+        const r1 = rangeIn(ed);
+        if (!r1 || !closest(r1.startContainer, 'pre', ed)) { exec('insertHTML', clipMem.html); normalize(false); changed(); return; }
+      }
       if (files.length && !ownHtml) {
         e.preventDefault();
         files.forEach(insertImageFile);
@@ -1432,10 +1500,14 @@ const Editor = (() => {
 
   return {
     create,
+    /** true, ja lielais attēls bija atvērts (telefona “Atpakaļ”) */
+    closeLightbox() { const open = !lb.classList.contains('hidden'); if (open) closeLightbox(); return open; },
     get active() { return active; },
     set active(v) { active = v; },
     exec,
     copyText,
+    /** starpliktuvē tagad ir tikai attēli – iepriekšējā “ar tekstu” kopija vairs neder */
+    forgetClip() { clipMem = null; },
     esc,
     rangeIn,
     blockOf,

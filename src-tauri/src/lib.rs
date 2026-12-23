@@ -520,7 +520,7 @@ fn copy_rich(text: String, html: String, images: Vec<String>) -> Result<usize, S
 /// Starpliktuves saturs Note+ konteksta izvēlnes “Ielīmēt” (navigator.clipboard.read WebView2 prasītu atļauju).
 /// image – data: URL (PNG vai BMP no CF_DIB), html – CF_HTML sākot no <html>.
 #[derive(serde::Serialize, Default)]
-struct ClipData { text: String, html: String, image: String }
+struct ClipData { text: String, html: String, image: String, files: Vec<String> }
 
 #[tauri::command]
 fn clip_read() -> ClipData { clip::get() }
@@ -588,11 +588,30 @@ mod clip {
                     out.image = format!("data:image/bmp;base64,{}", STANDARD.encode(&bmp));
                 }
             }
+            // nokopēti attēlu faili (Explorer vai Note+ “Kopēt attēlus”)
+            let mut paths: Vec<PathBuf> = Vec::new();
+            if out.html.is_empty() && IsClipboardFormatAvailable(CF_HDROP as u32) != 0 {
+                let h = GetClipboardData(CF_HDROP as u32);
+                if !h.is_null() {
+                    for i in 0..DragQueryFileW(h, u32::MAX, std::ptr::null_mut(), 0) {
+                        let mut buf = vec![0u16; DragQueryFileW(h, i, std::ptr::null_mut(), 0) as usize + 1];
+                        let n = DragQueryFileW(h, i, buf.as_mut_ptr(), buf.len() as u32) as usize;
+                        paths.push(PathBuf::from(String::from_utf16_lossy(&buf[..n])));
+                    }
+                }
+            }
             CloseClipboard();
+            for p in paths {
+                let mime = match p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
+                    "png" => "png", "jpg" | "jpeg" => "jpeg", "gif" => "gif", "webp" => "webp", "bmp" => "bmp", _ => continue,
+                };
+                if std::fs::metadata(&p).map(|m| m.len() > 40_000_000).unwrap_or(true) { continue; }
+                if let Ok(b) = std::fs::read(&p) { out.files.push(format!("data:image/{mime};base64,{}", STANDARD.encode(&b))); }
+            }
         }
         out
     }
-    use windows_sys::Win32::UI::Shell::DROPFILES;
+    use windows_sys::Win32::UI::Shell::{DragQueryFileW, DROPFILES};
 
     fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(std::iter::once(0)).collect() }
 
@@ -628,10 +647,13 @@ mod clip {
             if !open { return Err("Starpliktuve ir aizņemta".into()); }
             EmptyClipboard();
             let r = (|| {
+                // tikai attēli: teksta formātus neliekam vispār – citādi čati paņem tukšo tekstu un failus ignorē
+                if !text.is_empty() {
                 let t: Vec<u8> = wide(text).iter().flat_map(|c| c.to_le_bytes()).collect();
                 put(CF_UNICODETEXT as u32, &t)?;
+                }
                 let fmt = RegisterClipboardFormatW(wide("HTML Format").as_ptr());
-                if fmt != 0 { put(fmt, &cf_html(html))?; }
+                if fmt != 0 && !html.is_empty() { put(fmt, &cf_html(html))?; }
                 if !files.is_empty() {
                     let mut list: Vec<u16> = Vec::new();
                     for f in files { list.extend(wide(&f.to_string_lossy())); }

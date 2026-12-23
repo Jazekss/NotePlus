@@ -112,7 +112,8 @@
   function applyZoom(show) {
     zoom = Math.round(Math.min(2.5, Math.max(0.6, zoom)) * 10) / 10;
     document.documentElement.style.setProperty('--zoom', zoom);
-    $('zoomLbl').textContent = zoom === 1 ? '' : Math.round(zoom * 100) + '%';
+    if ($('zoomLbl')) $('zoomLbl').textContent = zoom === 1 ? '' : Math.round(zoom * 100) + '%';
+    if ($('mZoomVal')) $('mZoomVal').textContent = Math.round(zoom * 100) + '%';
     pref.set('zoom', zoom);
     editors.forEach(e => e.refresh());
     if (show) toast(t('zoomToast', Math.round(zoom * 100)));
@@ -211,12 +212,20 @@
   if (win) { win.onResized(syncMaxIcon); syncMaxIcon(); }
 
   /* ================= palīgi ================= */
-  function toast(msg) {
+  function toast(msg, act) {
     const el = $('toast');
     el.textContent = msg;
+    el.classList.toggle('act', !!act);
+    if (act) {
+      const b = document.createElement('button');
+      b.textContent = act.label;
+      b.onmousedown = e => e.preventDefault();
+      b.onclick = () => { el.classList.remove('show', 'act'); act.fn(); };
+      el.appendChild(b);
+    }
     el.classList.add('show');
     clearTimeout(el._t);
-    el._t = setTimeout(() => el.classList.remove('show'), 2200);
+    el._t = setTimeout(() => el.classList.remove('show', 'act'), act ? 6000 : 2200);
   }
   const esc = s => Editor.esc(String(s ?? ''));
   function plainText(html, limit = 400) {
@@ -737,7 +746,6 @@
 
   function openNotebook(nb) {
     current = nb;
-    if (document.documentElement.classList.contains('mobile')) history.pushState(null, '', location.href);   // “Atpakaļ” → uz sākumu
     if (!nb.tabs.find(x => x.id === nb.activeTab)) nb.activeTab = nb.tabs[0].id;
     $('home').classList.add('hidden');
     $('notebook').classList.remove('hidden');
@@ -961,6 +969,8 @@
         if (current === nb) renderTabs();
         scheduleSave(true);
       },
+      onCopyImages: copyImages,
+      onImgRemoved: (n, undo) => toast(t('imgRemoved', n), { label: t('undo'), fn: undo }),
       onStats: s => { if (current && current.activeTab === tab.id) showStats(s); }
     });
     editors.set(tab.id, ed);
@@ -1090,6 +1100,7 @@
     document.querySelectorAll('#toolbar [data-act]').forEach(b => {
       if (['ul', 'ol', 'ola', 'check'].includes(b.dataset.act)) b.classList.toggle('on', b.dataset.act === kind);
     });
+    document.querySelectorAll('#toolbar .tb-group').forEach(g => g.firstElementChild.classList.toggle('on', !!g.querySelector('.tb-menu .on')));
   }
   function restoreSel() {
     const ed = Editor.active;
@@ -1105,6 +1116,14 @@
     return true;
   }
 
+  /** Telefonā izvēlne nedrīkst iziet ārpus ekrāna */
+  function placeDd(dd) {
+    if (!document.documentElement.classList.contains('mobile')) return;
+    const m = dd.querySelector('.dd-menu'), b = dd.getBoundingClientRect();
+    m.style.setProperty('--dd-top', Math.round($('toolbar').getBoundingClientRect().bottom + 4) + 'px');
+    m.style.left = '0px';   // vecā pozīcija sašaurinātu izvēlni un platums būtu nepareizs
+    m.style.left = Math.max(6, Math.min(b.left + b.width / 2 - m.offsetWidth / 2, innerWidth - m.offsetWidth - 6)) - $('toolbar').getBoundingClientRect().left + 'px';
+  }
   $('toolbar').addEventListener('mousedown', e => {
     if (e.target.closest('button') && !e.target.closest('input')) e.preventDefault();
   });
@@ -1112,6 +1131,13 @@
     const b = e.target.closest('button');
     if (!b || !Editor.active) return;
     const ed = Editor.active;
+    if (b.closest('.tb-menu')) b.closest('.dd').classList.remove('open');
+    if (b.dataset.zoom) {
+      b.closest('.dd').classList.add('open');
+      zoom = b.dataset.zoom === '0' ? 1 : zoom + (+b.dataset.zoom);
+      applyZoom();
+      return;
+    }
     if (b.dataset.cmd) {
       restoreSel();
       Editor.exec(b.dataset.cmd);
@@ -1122,7 +1148,7 @@
       const dd = b.parentNode;
       const open = dd.classList.contains('open');
       document.querySelectorAll('.dd.open').forEach(d => d.classList.remove('open'));
-      if (!open) dd.classList.add('open');
+      if (!open) { dd.classList.add('open'); placeDd(dd); }
       return;
     }
     const act = b.dataset.act;
@@ -1197,6 +1223,16 @@
       toast(c.images.length ? t('copiedWithImages', c.images.length) : t('copiedToast'));
     } catch (err) { toast(t('copyFailed', err)); }
   }
+  /** Tikai attēli (bez teksta un HTML): čati tad ielīmē visus failus, nevis tikai tekstu */
+  async function copyImages(images) {
+    if (!images.length) return;
+    try {
+      if (Store.isTauri) await window.__TAURI__.core.invoke('copy_rich', { text: '', html: '', images });
+      else await navigator.clipboard.write([new ClipboardItem({ 'image/png': dataUrlToPng(images[0]) })]);
+      Editor.forgetClip();
+      toast(t('imgCopied', images.length));
+    } catch (err) { toast(t('copyFailed', err)); }
+  }
   /** Izvēlnes punkti, ja ir iezīmēts teksts redaktorā */
   function selectionItems() {
     const ed = Editor.active;
@@ -1230,7 +1266,7 @@
       try {
         const c = await window.__TAURI__.core.invoke('clip_read');
         out.text = c.text || ''; out.html = c.html || '';
-        if (c.image) { try { out.files.push(await dataUrlToPng(c.image)); } catch (e) { /* nederīgs attēls */ } }
+        for (const url of c.files.length ? c.files : c.image ? [c.image] : []) { try { out.files.push(await dataUrlToPng(url)); } catch (e) { /* nederīgs attēls */ } }
       } catch (e) { /* nav pieejams (piem., Android) */ }
       return out.text || out.html || out.files.length ? out : null;
     }
@@ -1723,16 +1759,23 @@
     e.preventDefault();   // neļaujam WebView pašam pārvietoties vēsturē
     if (ev === 'mouseup' && e.button === 3 && current && $('modal').classList.contains('hidden')) goBack();
   }));
+  /** Telefona “Atpakaļ” (MainActivity.kt izsauc tieši, ne caur WebView vēsturi): aizver to, kas atvērts,
+   *  tad projektu; sākumā – otrs spiediens 2 s laikā aizver programmu. Atgriež 'exit', ja jāiziet. */
+  let backAt = 0;
+  window.__npBack = () => {
+    const dd = document.querySelector('.dd.open');
+    if (Editor.closeLightbox()) return '';
+    if (dd) { dd.classList.remove('open'); return ''; }
+    if (SyncX.isOpen() && $('modal').classList.contains('hidden')) SyncX.close();
+    else if (!$('modal').classList.contains('hidden')) { $('modalCancel') ? $('modalCancel').click() : $('modal').classList.add('hidden'); }
+    else if (!ctx.classList.contains('hidden')) hideMenu();
+    else if (!$('mSearch').classList.contains('hidden')) $('mSearchBtn').click();
+    else if (current && appMode !== 'notes') closeNotebook();
+    else if (Date.now() - backAt < 2000) { backAt = 0; flushSave(); return 'exit'; }
+    else { backAt = Date.now(); toast(t('backAgain')); }
+    return '';
+  };
   window.addEventListener('popstate', () => {
-    // telefonā “Atpakaļ”: aizver meklēšanu / izvēlni / projektu; sākumā – ļauj iziet no programmas
-    if (document.documentElement.classList.contains('mobile')) {
-      if (SyncX.isOpen() && $('modal').classList.contains('hidden')) SyncX.close();
-      else if (!$('modal').classList.contains('hidden')) { $('modalCancel') ? $('modalCancel').click() : $('modal').classList.add('hidden'); }
-      else if (!ctx.classList.contains('hidden')) hideMenu();
-      else if (!$('mSearch').classList.contains('hidden')) $('mSearchBtn').click();
-      else if (current && appMode !== 'notes') closeNotebook();
-      else return;   // nav kurp atgriezties – nākamais “Atpakaļ” aizver programmu
-    }
     history.pushState(null, '', location.href);
   });
   history.pushState(null, '', location.href);
@@ -2394,6 +2437,69 @@
     document.querySelector('.m-slot').append($('backBtn'), $('nbTitle'));
     document.querySelector('.m-upd-slot').append($('updBtn'));
     $('mSearch').append(document.querySelector('.titlebar .search'));
+    /* rīkjosla: retāk lietotās pogas zem grupām, lai viss ietilpst šaurā ekrānā bez bīdīšanas */
+    const tb = $('toolbar'), q = s => tb.querySelector(s);
+    const group = (icon, title, nodes, cls = '') => {
+      const d = document.createElement('div');
+      d.className = 'dd tb-group';
+      d.innerHTML = `<button data-dd="g" data-i18n-title="${title}">${icon}</button><div class="dd-menu tb-menu ${cls}"></div>`;
+      d.lastElementChild.append(...nodes);
+      return d;
+    };
+    const cmds = ['italic', 'underline', 'strikeThrough'].map(c => q(`[data-cmd=${c}]`));
+    const lists = ['ul', 'ol', 'ola', 'check'].map(a => q(`[data-act=${a}]`));
+    const codes = ['inlinecode', 'code', 'cmd'].map(a => q(`[data-act=${a}]`));
+    const col = (key, pal) => {
+      const c = document.createElement('div');
+      c.className = 'pal-col';
+      c.innerHTML = `<b data-i18n="${key}"></b>`;
+      pal.classList.remove('dd-menu');
+      c.appendChild(pal);
+      return c;
+    };
+    const oldDd = [$('forePal').parentNode, $('backPal').parentNode];
+    const colors = document.createElement('div');
+    colors.className = 'dd tb-colors';
+    colors.innerHTML = '<button data-dd="g" data-i18n-title="gColor" class="color-btn"><span class="a-letter">A</span></button><div class="dd-menu"></div>';
+    colors.firstElementChild.append($('foreSwatch'), $('backSwatch'));
+    colors.lastElementChild.append(col('colText', $('forePal')), col('colBack', $('backPal')));
+    const fontB = $('fontBtn');
+    fontB.dataset.i18nTitle = 'monoFont';
+    fontB.innerHTML = '<span style="font-family:var(--font-mono)">mono</span>';
+    const size = group('Aa', 'gSize', [], 'tb-size');
+    size.lastElementChild.innerHTML = '<button data-zoom="-0.1">A−</button><button data-zoom="0" id="mZoomVal"></button><button data-zoom="0.1">A+</button>';
+    size.lastElementChild.append(fontB);
+    const keep = [$('blockSel'), q('[data-cmd=bold]'),
+      group('<span class="g-style">I<u>U</u></span>', 'gStyle', cmds), colors, q('[data-cmd=removeFormat]'),
+      group(lists[0].innerHTML, 'gList', lists), group(codes[0].innerHTML, 'gCode', codes),
+      q('[data-act=image]'), $('tblPick').parentNode, q('[data-act=hr]'), size];
+    oldDd.forEach(d => d.remove());
+    tb.replaceChildren(...keep);
+    applyLang();
+    applyZoom();
+    /* attēli: stāvus – ieraksta apakšā, guļus – sānu joslā (screen.orientation, lai tastatūra to nemaina) */
+    const orient = () => {
+      const so = screen.orientation && screen.orientation.type;
+      const land = so ? so.startsWith('landscape') : screen.width > screen.height;
+      if (land !== root.classList.contains('land')) document.querySelectorAll('.dd.open').forEach(d => d.classList.remove('open'));
+      root.classList.toggle('land', land);
+      editors.forEach(x => x.refresh());
+      if (root.classList.contains('kb')) requestAnimationFrame(showCaret);
+    };
+    /* tastatūra (izsauc MainActivity.kt): rinda ar kursoru paliek redzama virs tās */
+    const showCaret = () => {
+      const ed = Editor.active, s = getSelection();
+      if (!current || !ed || !s.rangeCount || !ed.ed.contains(s.focusNode)) return;
+      const n = s.focusNode;
+      const c = s.getRangeAt(0).getClientRects()[0] || (n.nodeType === 1 ? n : n.parentNode).getBoundingClientRect();
+      const p = ed.page.getBoundingClientRect();
+      if (c.bottom > p.bottom - 10) ed.page.scrollTop += c.bottom - p.bottom + 24;
+      else if (c.top < p.top) ed.page.scrollTop -= p.top - c.top + 10;
+    };
+    window.__npKb = open => { root.classList.toggle('kb', open); requestAnimationFrame(orient); };
+    orient();
+    if (screen.orientation) screen.orientation.addEventListener('change', orient);
+    window.addEventListener('resize', orient);
     const setSearch = open => {
       $('mSearch').classList.toggle('hidden', !open);
       $('mSearchBtn').classList.toggle('on', open);

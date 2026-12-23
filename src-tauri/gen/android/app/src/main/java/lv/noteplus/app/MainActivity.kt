@@ -26,6 +26,9 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -40,12 +43,35 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // edge-to-edge režīmā logs tastatūras dēļ nesamazinās – atkāpi apakšā liekam paši
+    ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content)) { v, insets ->
+      val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      if (v.paddingBottom != ime) {
+        v.setPadding(0, 0, 0, ime)
+        webView?.evaluateJavascript("window.__npKb && window.__npKb(${ime > 0})", null)
+      }
+      // WebView tastatūru vairs neredz, citādi tas satura augstumu samazinātu otrreiz
+      WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE).build()
+    }
   }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
     this.webView = webView
     webView.addJavascriptInterface(Bridge(this), "NotePlusAndroid")
+    // pēc spraudņu ielādes – pēdējais reģistrētais apstrādātājs ir pirmais rindā
+    webView.post { onBackPressedDispatcher.addCallback(this, navCb) }
+  }
+
+  /** “Atpakaļ”: lemj app.js (__npBack) – aizver izvēlni / projektu; 'exit' (otrs spiediens sākumā) – programma aizveras */
+  private val navCb = object : OnBackPressedCallback(true) {
+    override fun handleOnBackPressed() {
+      val wv = webView
+      if (wv == null) { moveTaskToBack(true); return }
+      wv.evaluateJavascript("window.__npBack ? window.__npBack() : 'exit'") { r ->
+        if (r != null && r.contains("exit")) moveTaskToBack(true)
+      }
+    }
   }
 
   /** JavaScript saskarne: lokālā tīkla atļauja (Android 17+) un QR skeneris */

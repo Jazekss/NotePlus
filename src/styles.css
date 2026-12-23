@@ -503,6 +503,8 @@ body.mode-nb .search.has-q input { padding-right: 128px; }
   background: #24222b; color: #fff; padding: 7px 14px; border-radius: 99px; font-size: 12px; transition: .2s; z-index: 500;
   max-width: 80vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.toast.act { pointer-events: auto; padding-right: 6px; }
+.toast button { margin-left: 12px; padding: 4px 10px; border: 0; border-radius: 99px; background: rgba(255, 255, 255, .14); color: #fff; font-weight: 600; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -591,7 +593,14 @@ body.file-drag::after {
 
 /* ================= TELEFONS ================= */
 .m-bar, .m-search { display: none; }
-html.mobile body { padding-top: var(--sat, env(safe-area-inset-top, 0px)); padding-bottom: var(--sab, env(safe-area-inset-bottom, 0px)); box-sizing: border-box; font-size: 14px; }
+html.mobile body { padding-top: max(var(--sat, 0px), env(safe-area-inset-top, 0px)); padding-bottom: var(--sab, env(safe-area-inset-bottom, 0px)); box-sizing: border-box; font-size: 14px; }
+/* guļus env() dod tikai kameras izgriezumu sānā, statusa josla (24dp) paliek augšā */
+html.mobile.land body { padding-top: max(24px, env(safe-area-inset-top, 0px)); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+/* atvērta tastatūra: apakšas atkāpe nav vajadzīga; guļus paliek tikai rīkjosla un teksts */
+html.mobile.kb body { padding-bottom: 0; }
+html.mobile.kb .page { scroll-padding: 8px 0 14px; }
+html.mobile.kb.land body.mode-nb :is(.m-bar, .tabbar, .statusbar) { display: none; }
+html.mobile.kb .toolbar .dd-menu { max-height: calc(100vh - var(--dd-top, 140px) - 6px); overflow-y: auto; }
 html.mobile .titlebar { display: none; }
 html.mobile .m-bar {
   display: flex; align-items: center; gap: 2px; height: 48px; flex: none; padding: 0 6px 0 12px;
@@ -640,9 +649,28 @@ html.mobile .cards.v-large .grid { grid-template-columns: 1fr; }
 .ghost-cat.drop-before { box-shadow: 0 -3px 0 -1px var(--accent); }
 .ghost-cat svg { width: 13px; height: 13px; }
 /* piezīme */
-html.mobile .toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-html.mobile .toolbar::-webkit-scrollbar { display: none; }
-html.mobile .toolbar > * { flex: none; }
+html.mobile .toolbar { flex-wrap: nowrap; gap: 0; padding: 4px 6px; position: relative; z-index: 5; }
+html.mobile .toolbar > * { flex: 1 1 0; min-width: 0; }
+html.mobile .toolbar > select { flex: 0 1 68px; height: 32px; padding: 0 2px; text-overflow: ellipsis; }
+html.mobile .toolbar button { height: 36px; min-width: 0; padding: 0; }
+html.mobile .toolbar > button, html.mobile .toolbar > .dd > button { width: 100%; }
+html.mobile .toolbar button svg { width: 18px; height: 18px; }
+html.mobile .toolbar .dd { position: static; }
+html.mobile .toolbar .dd-menu { top: calc(100% + 4px); max-width: calc(100vw - 12px); }
+/* mazs trijstūris stūrī: zem pogas ir vēl citas */
+html.mobile .tb-group > button, html.mobile .tb-colors > button { position: relative; }
+html.mobile .tb-group > button::after, html.mobile .tb-colors > button::after { content: ""; position: absolute; right: 2px; bottom: 5px; border: 2.5px solid transparent; border-right-color: currentColor; border-bottom-color: currentColor; opacity: .55; }
+html.mobile .dd.open .tb-menu { display: flex; gap: 4px; padding: 6px; }
+html.mobile .toolbar .tb-menu button { min-width: 44px; height: 42px; padding: 0 8px; font-size: 16px; }
+html.mobile .g-style { font-style: italic; font-size: 14.5px; letter-spacing: 1px; }
+html.mobile .tb-colors .swatch { left: calc(50% - 10px); right: auto; width: 9px; bottom: 5px; }
+html.mobile .tb-colors #backSwatch { left: calc(50% + 1px); }
+html.mobile .dd.open > .dd-menu:has(.pal-col) { display: flex; gap: 14px; }
+html.mobile .pal-col b { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+html.mobile .pal-col .palette { width: 140px; }
+html.mobile .pal-col .sw-grid { grid-template-columns: repeat(4, 1fr); }
+html.mobile .toolbar .palette .sw { width: 30px; height: 30px; }
+html.mobile .toolbar .palette .pal-row button { height: 32px; }
 html.mobile .gutter { width: 30px; }
 html.mobile .statusbar { font-size: 11px; }
 html.mobile .modal-box { width: calc(100vw - 24px); max-width: 460px; max-height: calc(100vh - 80px); overflow: auto; }
@@ -708,7 +736,7 @@ html.mobile .sync-box { width: calc(100vw - 20px); }
 .editor li:has(> .np-simg) { min-height: 1.6em; }
 .img-strip {
   display: none; flex: none; width: 88px; box-sizing: border-box; padding: 10px 8px 24px; gap: 8px; flex-direction: column; align-items: center;
-  position: sticky; top: 0; align-self: flex-start; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
+  position: sticky; top: 0; align-self: flex-start; height: var(--strip-h, 100%); overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
   border-left: 1px solid var(--line-2); background: var(--panel); z-index: 2;
 }
 .page.has-strip .img-strip { display: flex; }
@@ -736,13 +764,39 @@ html.mobile .sync-box { width: calc(100vw - 20px); }
   position: absolute; display: none; pointer-events: none; z-index: 2; border-radius: 6px;
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 5%, transparent);
 }
-html.mobile .img-strip { width: 60px; padding: 8px 5px 24px; gap: 6px; }
-html.mobile .sthumb { width: 50px; height: 42px; }
-html.mobile .sthumb-x { opacity: 1; width: 16px; height: 16px; }
+/* joslas izvēlne: kopēt visus / kopēt iezīmētos / noņemt iezīmētos */
+.strip-head { position: sticky; top: -10px; z-index: 3; flex: none; display: flex; justify-content: center; gap: 2px; margin: -10px -8px 0; padding: 6px 4px; background: var(--panel); border-bottom: 1px solid var(--line-2); }
+.strip-head button { width: 25px; height: 25px; padding: 0; border: 0; border-radius: 6px; display: grid; place-items: center; background: transparent; color: var(--text-2); }
+.strip-head button svg { width: 15px; height: 15px; }
+.strip-head button:hover:not(:disabled) { background: var(--bg-3); color: var(--accent); }
+.strip-head button:active:not(:disabled) { transform: scale(.92); }
+.strip-head button[data-s="del"]:hover:not(:disabled) { color: #e5484d; }
+.strip-head button:disabled { opacity: .35; cursor: default; }
+.strip-list { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.sthumb-b {
+  position: absolute; width: 18px; height: 18px; border: 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .6); color: #fff; opacity: 0; transition: opacity .12s, background .12s; cursor: pointer;
+}
+.sthumb-b svg { width: 10px; height: 10px; stroke-width: 2.4; }
+.sthumb:hover .sthumb-b { opacity: 1; }
+.sthumb-p { top: 3px; left: 3px; border-radius: 5px; }
+.sthumb-c { bottom: 3px; right: 3px; }
+.sthumb-p:hover, .sthumb-c:hover { background: var(--accent); }
+.sthumb.picked { box-shadow: 0 0 0 2.5px var(--accent); }
+.sthumb.picked .sthumb-p { opacity: 1; background: var(--accent); }
+
+/* telefons: guļus – josla sānā, stāvus – attēli ieraksta apakšā zem teksta; kopēt attēlus starpliktuvē Android nevar */
+html.mobile .strip-head, html.mobile .sthumb-p, html.mobile .sthumb-c { display: none; }
+html.mobile .sthumb-x { opacity: 1; width: 22px; height: 22px; }
+html.mobile:not(.land) .page-inner { flex-wrap: wrap; align-content: flex-start; }
+html.mobile:not(.land) .page.has-strip .editor { padding-bottom: 16px; padding-right: 16px; }
+html.mobile:not(.land) .img-strip { position: static; width: 100%; height: auto; overflow: visible; padding: 12px 12px 40vh; border-left: 0; border-top: 1px solid var(--line-2); align-items: stretch; }
+html.mobile:not(.land) .strip-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+html.mobile:not(.land) .sthumb { width: 100%; height: auto; aspect-ratio: 4 / 3; }
 .page.has-strip .tb-copy { right: 100px; }
 .page.has-strip .tblock-hl { right: 94px; }
-html.mobile .page.has-strip .tb-copy { right: 70px; }
-html.mobile .page.has-strip .tblock-hl { right: 66px; }
+html.mobile:not(.land) .page.has-strip .tb-copy { right: 12px; }
+html.mobile:not(.land) .page.has-strip .tblock-hl { right: 6px; }
 
 /* UI teksts nav iezīmējams – tikai redaktora saturs un teksta lauki */
 body { -webkit-user-select: none; user-select: none; }

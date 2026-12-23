@@ -10,6 +10,8 @@ Built with [Tauri 2](https://tauri.app) (Rust) and plain HTML/CSS/JS: ~6 MB exec
 
 ## What's new
 
+**0.6.3** — **Phone:** the toolbar is grouped into menus and fits narrow screens without scrolling; images sit at the bottom of the note in portrait and at the side in landscape; the system **Back** button closes what is open, then the project, and on the home screen asks to press again to close; the keyboard no longer covers the text. **PC:** the image strip has **Copy all**, **Copy selected** and **Remove selected** buttons, and every thumbnail has its own select and copy icons – all copied images paste into a chat at once. Fixed: pasting text copied with images back into Note+ could lose the first line's image and detach the others from their lines.
+
 **0.6.2** — **Images in a side strip:** Ctrl+V with an image puts it as a thumbnail in a narrow strip on the right, tied to its line or list item (light line number, bold list number like `1.` / `1.a`). Hover shows ✕ and outlines the row; click opens a large preview, the next click closes it. Images move with their row and never get lost when rows are deleted. **Ctrl+Shift+C / Copy with images** copies the text plus the images of the copied rows. Own **right-click menus** everywhere (no browser menu), interface text is no longer selectable, **New project** on right-click on the home screen, a **+ Category** strip at the bottom and **drag categories** by their title to reorder. Fixed: after phone sync the phone could show extra "New project" cards (categories were stored without names).
 
 **0.6.1** — fixed **QR scanning** on the phone: Note+ now has its own camera scanner (reads the code in under a second), and the PC draws the QR code pixel-sharp. Install 0.6.1 on both the PC and the phone.
