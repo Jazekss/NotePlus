@@ -1,3 +1,4 @@
+mod files;
 mod sync;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -14,6 +15,11 @@ fn data_root(app: &AppHandle) -> Result<PathBuf, String> {
         let dir = PathBuf::from(d);
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         return Ok(dir);
+    }
+    // testa instalatoram (cits nosaukums): datu mape iebūvēta, jo pēc instalēšanas programma startē bez vides mainīgajiem
+    if let Some(d) = option_env!("NOTEPLUS_TEST_ROOT") {
+        fs::create_dir_all(d).map_err(|e| e.to_string())?;
+        return Ok(PathBuf::from(d));
     }
     let dir = app
         .path()
@@ -112,6 +118,13 @@ fn take_inbox(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
                     v["dataUrl"] = serde_json::Value::String(format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
                 }
                 let _ = fs::remove_file(&img);
+            }
+        }
+        // fails no WinXplorer u.c.: cilne drīkstēs lasīt un saglabāt tikai šo ceļu
+        let from_brauzer = v.get("source").and_then(|s| s.as_str()).map_or(true, |s| s.is_empty() || s == "Brauzer");
+        if !from_brauzer && v.get("kind").and_then(|k| k.as_str()) != Some("image") {
+            if let Some(path) = v.get("path").and_then(|s| s.as_str()).filter(|s| !s.is_empty()) {
+                files::allow(&app, path);
             }
         }
         let _ = fs::remove_file(&p);
@@ -425,68 +438,90 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     }
 }
 
-/// Jaunās versijas instalētāja lejupielāde uz %TEMP% (ar Windows curl.exe) un palaišana.
-/// Atļauts tikai no https://github.com/Jazekss/NotePlus/releases/download/…; pēc palaišanas programma aizveras.
-#[tauri::command]
-async fn download_update(app: AppHandle, url: String, sha256: Option<String>) -> Result<(), String> {
+/// Lejupielādētais atjauninājums: (instalētājs, tā SHA-256)
+#[derive(Default)]
+struct UpdateFile(std::sync::Mutex<Option<(PathBuf, String)>>);
+
+fn sha256_of(p: &std::path::Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    Ok(Sha256::digest(fs::read(p).map_err(|e| e.to_string())?).iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Jaunās versijas instalētāja lejupielāde fonā uz %TEMP% (ar Windows curl.exe); instalē `update_install`.
+/// Atļauts tikai no https://github.com/Jazekss/NotePlus/releases/download/…
+#[tauri::command(async)]
+fn update_download(state: tauri::State<UpdateFile>, url: String, sha256: Option<String>) -> Result<(), String> {
     const PREFIX: &str = "https://github.com/Jazekss/NotePlus/releases/download/";
+    let test = std::env::var("NOTEPLUS_TEST_SETUP").ok().filter(|_| cfg!(debug_assertions));   // tikai izstrādes būvē
     let ok = url.starts_with(PREFIX)
         && url.to_ascii_lowercase().ends_with(".exe")
         && url.chars().all(|c| c.is_ascii_alphanumeric() || "/:.-_%+".contains(c));
     if !ok {
         return Err("Neatļauta saite".into());
     }
+    *state.0.lock().unwrap() = None;
     let target = std::env::temp_dir().join("NotePlus-setup.exe");
     let _ = fs::remove_file(&target);
-    let mut cmd = std::process::Command::new("curl.exe");
-    cmd.args(["-L", "--fail", "--silent", "--show-error", "-o"]).arg(&target).arg(&url);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let out = cmd.output().map_err(|e| format!("curl: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    if let Some(p) = test {
+        fs::copy(p, &target).map_err(|e| e.to_string())?;
+    } else {
+        let mut cmd = std::process::Command::new("curl.exe");
+        cmd.args(["-L", "--fail", "--silent", "--show-error", "-o"]).arg(&target).arg(&url);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        let out = cmd.output().map_err(|e| format!("curl: {e}"))?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
     }
     if fs::metadata(&target).map(|m| m.len()).unwrap_or(0) < 100_000 {
         return Err("Lejupielādētais fails ir bojāts".into());
     }
     // SHA-256 pārbaude pret GitHub release “digest”
+    let got = sha256_of(&target)?;
     if let Some(want) = sha256.map(|s| s.trim().trim_start_matches("sha256:").to_ascii_lowercase()).filter(|s| s.len() == 64) {
-        use sha2::{Digest, Sha256};
-        let bytes = fs::read(&target).map_err(|e| e.to_string())?;
-        let got: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
         if got != want {
             let _ = fs::remove_file(&target);
             return Err("SHA-256 nesakrīt – fails netika palaists".into());
         }
     }
-    // Instalētājam (Program Files) vajag administratora tiesības → palaižam caur ShellExecute, lai Windows parāda UAC
-    run_elevated(&target)?;
-    let h = app.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(700));
-        h.exit(0);
-    });
+    *state.0.lock().unwrap() = Some((target, got));
+    Ok(())
+}
+
+/// Klusā instalēšana pāri esošajai versijai: /S – bez logiem, /UPDATE – bez atinstalēšanas, /R – pēc tam palaist Note+.
+/// Windows parāda tikai UAC jautājumu; pēc “Jā” programma aizveras, lai failus var nomainīt.
+#[tauri::command(async)]
+fn update_install(app: AppHandle, state: tauri::State<UpdateFile>, restart: bool) -> Result<(), String> {
+    let (path, sha) = state.0.lock().unwrap().clone().ok_or("Atjauninājums nav lejupielādēts")?;
+    if sha256_of(&path)? != sha {
+        return Err("SHA-256 nesakrīt – fails netika palaists".into());
+    }
+    run_elevated(&path, if restart { "/S /UPDATE /R" } else { "/S /UPDATE" })?;
+    app.exit(0);
     Ok(())
 }
 
 #[cfg(windows)]
-fn run_elevated(path: &std::path::Path) -> Result<(), String> {
+fn run_elevated(path: &std::path::Path, args: &str) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let w = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let file = w(&path.to_string_lossy());
-    let verb = w("runas");
-    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) };
+    let args = w(args);
+    let test = cfg!(debug_assertions) && std::env::var_os("NOTEPLUS_TEST_SETUP").is_some();
+    let verb = w(if test { "open" } else { "runas" });
+    let r = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), args.as_ptr(), std::ptr::null(), 1) };
     if (r as isize) <= 32 {
         return Err(if r as isize == 5 { "Instalēšana atcelta".into() } else { format!("Neizdevās palaist instalētāju ({})", r as isize) });
     }
     Ok(())
 }
 #[cfg(not(windows))]
-fn run_elevated(path: &std::path::Path) -> Result<(), String> {
-    std::process::Command::new(path).spawn().map(|_| ()).map_err(|e| e.to_string())
+fn run_elevated(path: &std::path::Path, args: &str) -> Result<(), String> {
+    std::process::Command::new(path).args(args.split(' ')).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /* ================= “Kopēt ar attēliem” ================= */
@@ -734,6 +769,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(sync::SyncState::default())
+        .manage(UpdateFile::default())
         .setup(|app| {
             #[cfg(mobile)]
             app.handle().plugin(tauri_plugin_barcode_scanner::init())?;
@@ -772,9 +808,12 @@ pub fn run() {
             restore_backup,
             open_backups_dir,
             open_url,
-            download_update,
+            update_download,
+            update_install,
             copy_rich,
             clip_read,
+            files::file_read,
+            files::file_write,
             sync::sync_start,
             sync::sync_code,
             sync::sync_stop,

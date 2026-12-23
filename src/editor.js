@@ -1380,7 +1380,7 @@ const Editor = (() => {
       if (e.key === 'Tab') {
         e.preventDefault();
         if (currentLi()) exec(e.shiftKey ? 'outdent' : 'indent');
-        else if (!e.shiftKey) exec('insertText', '    ');
+        else if (!e.shiftKey) exec('insertText', opts.tab || '    ');
         changed();
         return;
       }

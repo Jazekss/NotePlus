@@ -74,9 +74,15 @@ const Store = (() => {
     openDir: () => tauri ? tauri.invoke('open_backups_dir') : Promise.resolve('')
   };
 
+  /** Cilnei piesaistīts fails diskā (src-tauri/src/files.rs) */
+  const file = {
+    read: (path, known = null) => tauri.invoke('file_read', { path, known }),
+    write: o => tauri.invoke('file_write', o)
+  };
+
   const win = window.__TAURI__ && window.__TAURI__.window ? window.__TAURI__.window.getCurrentWindow() : null;
 
-  return { list, save, remove, takeInbox, dataDir, loadMeta, saveMeta, exportFile, backup, win, isTauri: !!tauri };
+  return { list, save, remove, takeInbox, dataDir, loadMeta, saveMeta, exportFile, backup, file, win, isTauri: !!tauri };
 })();
 
 function uid() {

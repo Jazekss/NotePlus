@@ -1,6 +1,6 @@
 [package]
 name = "noteplus"
-version = "0.6.3"
+version = "0.6.5"
 description = "Note+ - personiska pierakstu grāmatiņa"
 edition = "2021"
 
@@ -27,7 +27,7 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 tauri-plugin-barcode-scanner = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Shell"] }
 
 [profile.release]
 opt-level = "s"

@@ -28,6 +28,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -74,6 +75,14 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun applyBars(dark: Boolean, bg: String) {
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = !dark
+      isAppearanceLightNavigationBars = !dark
+    }
+    try { window.decorView.setBackgroundColor(Color.parseColor(bg)) } catch (_: IllegalArgumentException) { }
+  }
+
   /** JavaScript saskarne: lokālā tīkla atļauja (Android 17+) un QR skeneris */
   class Bridge(private val activity: MainActivity) {
     private val perm = "android.permission.ACCESS_LOCAL_NETWORK"
@@ -88,6 +97,10 @@ class MainActivity : TauriActivity() {
       if (!needed()) return
       activity.runOnUiThread { activity.requestPermissions(arrayOf(perm)) { } }
     }
+
+    /** Statusa un navigācijas joslas ikonas pēc Note+ tēmas (enableEdgeToEdge ņem tikai sistēmas tēmu) */
+    @JavascriptInterface
+    fun setTheme(dark: Boolean, bg: String) { activity.runOnUiThread { activity.applyBars(dark, bg) } }
 
     /** Atver skeneri; rezultāts – window.__qrResult(teksts | null) */
     @JavascriptInterface

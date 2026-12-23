@@ -103,6 +103,9 @@
   }
   function applyTheme() {
     document.documentElement.dataset.theme = pref.get('theme', matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    // telefonā: pulkstenis un ikonas statusa joslā seko Note+ tēmai, nevis sistēmas tēmai
+    const A = window.NotePlusAndroid;
+    if (A && A.setTheme) A.setTheme(document.documentElement.dataset.theme === 'dark', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim());
   }
   function applyFont() {
     document.documentElement.dataset.font = pref.get('font', 'ui');
@@ -207,6 +210,8 @@
   $('wClose').onclick = async () => {
     try { await flushSave(); } catch (e) { }
     try { await Store.backup.now(false); } catch (e) { }
+    // “Aizverot”: instalē klusi un vairs nepalaiž; ja lietotājs UAC atsaka, vienkārši aizveram
+    if (updOnClose && updReady) { try { await window.__TAURI__.core.invoke('update_install', { restart: false }); return; } catch (e) { } }
     if (win) win.close(); else window.close();
   };
   if (win) { win.onResized(syncMaxIcon); syncMaxIcon(); }
@@ -295,7 +300,7 @@
   const safeName = s => (s || 'note').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 80) || 'note';
 
   /* ================= modālis ================= */
-  function modal({ title, body = '', input = null, ok = t('ok'), danger = false, cancel = true }) {
+  function modal({ title, body = '', input = null, ok = t('ok'), danger = false, cancel = true, alt = null, safe = false }) {
     return new Promise(res => {
       $('modalTitle').textContent = title;
       $('modalBody').innerHTML = body;
@@ -311,21 +316,27 @@
       cB.textContent = t('cancel');
       okB.className = 'btn ' + (danger ? 'danger' : 'primary');
       cB.style.display = cancel ? '' : 'none';
+      // trešā poga: atbilde 'alt'; safe – fokuss uz “Atcelt”, lai nejaušs Enter neko nepārraksta
+      const aB = $('modalAlt');
+      aB.textContent = alt || '';
+      aB.classList.toggle('hidden', !alt);
       $('modal').classList.remove('hidden');
-      setTimeout(() => (inp ? (inp.focus(), inp.select()) : okB.focus()), 20);
+      setTimeout(() => (inp ? (inp.focus(), inp.select()) : (safe ? cB : okB).focus()), 20);
       const done = v => {
         $('modal').classList.add('hidden');
-        okB.onclick = cB.onclick = null;
+        okB.onclick = cB.onclick = aB.onclick = null;
         document.removeEventListener('keydown', key, true);
         res(v);
       };
       const key = e => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+        if (e.key === 'Enter' && (alt || safe)) { e.stopPropagation(); return; }   // nospiež fokusēto pogu
         if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(inp ? inp.value.trim() : true); }
       };
       document.addEventListener('keydown', key, true);
       okB.onclick = () => done(inp ? inp.value.trim() : true);
       cB.onclick = () => done(null);
+      aB.onclick = () => done('alt');
     });
   }
 
@@ -703,7 +714,7 @@
     copy.id = uid();
     copy.title = nb.title + t('copySuffix');
     copy.created = copy.updated = Date.now();
-    copy.tabs.forEach(tb => tb.id = uid());
+    copy.tabs.forEach(tb => { tb.id = uid(); delete tb.file; });
     copy.activeTab = copy.tabs[0].id;
     notebooks.push(copy);
     await persist(copy);
@@ -721,7 +732,7 @@
   function cleanCopy(nb) {
     const data = {};
     Object.keys(nb).forEach(k => { if (!k.startsWith('_')) data[k] = nb[k]; });
-    data.tabs = nb.tabs.map(({ id, title, html, lastCopied }) => ({ id, title, html, lastCopied: lastCopied || 0 }));
+    data.tabs = nb.tabs.map(({ id, title, html, lastCopied, file }) => ({ id, title, html, lastCopied: lastCopied || 0, ...(file ? { file } : {}) }));
     return data;
   }
   async function persist(nb) {
@@ -834,30 +845,92 @@
     renderTabs();
   }
 
+  /* .txt failam var pielikt noformējumu: cilne pāriet uz parasto redaktoru, failā joprojām raksta tikai tekstu */
+  const canFormat = tab => /\.(txt|text)$/i.test(tab.file.path);
+  const fileText = tab => tab.file.rich ? PlainEditor.richText(tab.html) : PlainEditor.unwrap(tab.html);
+  const formatted = tab => !!tab.file.rich && PlainEditor.hasFormat(tab.html);
+  function swapEditor(tab, html, rich) {
+    const old = editors.get(tab.id);
+    if (old) { old.destroy(); old.page.remove(); editors.delete(tab.id); }
+    tab.html = html;
+    tab.file.rich = rich;
+    const ed = editorFor(tab);
+    editors.forEach(e => e.page.classList.toggle('active', e === ed));
+    Editor.active = ed;
+    savedRange = null;
+    ed.refresh();
+    scheduleSave(true);
+    return ed;
+  }
+  /** Ja aktīvā cilne ir vienkāršs .txt – pārslēdz uz noformējamu, saglabājot atlasi. false – šim failam noformējuma nav */
+  function ensureRich() {
+    const old = Editor.active, tab = activeFile();
+    if (!old || !old.plain || !tab) return true;
+    if (!canFormat(tab)) return false;
+    const text = old.text(), top = old.page.scrollTop;
+    if (text.length > 400000) { toast(t('fileNoFormatBig')); return false; }
+    const pos = old.sel().map(p => { const b = text.slice(0, p).split('\n'); return [b.length - 1, b[b.length - 1].length]; });
+    const ed = swapEditor(tab, PlainEditor.toRich(text), true);
+    const r = document.createRange();
+    pos.forEach(([l, c], i) => {
+      const row = ed.ed.children[l], n = row.firstChild.nodeType === 3 ? row.firstChild : row;
+      r[i ? 'setEnd' : 'setStart'](n, n === row ? 0 : c);
+    });
+    savedRange = r;
+    setRange(r);
+    ed.page.scrollTop = top;
+    return true;
+  }
+  /** Noņem noformējumu un attēlus: paliek tas, kas ir .txt failā */
+  function makePlain(tab) {
+    if (current.activeTab !== tab.id) switchTab(tab.id);
+    syncTab(tab);
+    const text = fileText(tab);
+    swapEditor(tab, PlainEditor.wrap(text), false).focus();
+    tab.file.dirty = tab._disk == null || text !== tab._disk;
+    paintUnsaved();
+  }
+
+  const activeFile = () => current && current.tabs.find(tb => tb.id === current.activeTab && tb.file) || null;
+  const tabDot = tb => tb.file ? tb.file.dirty : tb._unsaved;
+  function paintFileBar() {
+    const tab = activeFile();
+    $('notebook').classList.toggle('file-tab', !!tab);
+    $('notebook').classList.toggle('file-fmt', !!tab && canFormat(tab));
+    if (!tab) return;
+    const f = tab.file;
+    $('filePath').textContent = '\u200e' + f.path;
+    $('filePath').title = f.path;
+    $('fileEnc').textContent = `${f.encoding === 'windows-1257' ? 'ANSI (1257)' : f.encoding.toUpperCase() + (f.bom && f.encoding === 'utf-8' ? ' BOM' : '')} · ${f.eol.toUpperCase()}`;
+    $('fileSaveBtn').classList.toggle('on', !!f.dirty);
+  }
+  $('fileSaveBtn').onclick = () => { const f = activeFile(); if (f) saveFile(f); };
+
   let dragTab = null;
   function renderTabs() {
     const box = $('tabs');
     box.innerHTML = '';
     current.tabs.forEach(tab => {
       const el = document.createElement('div');
-      el.className = 'tab' + (tab.id === current.activeTab ? ' active' : '') + (tab._unsaved ? ' unsaved' : '');
+      el.className = 'tab' + (tab.id === current.activeTab ? ' active' : '') + (tabDot(tab) ? ' unsaved' : '');
       el.dataset.id = tab.id;
       el.draggable = true;
       el.innerHTML = (tab.lastCopied ? `<span class="tab-copied" title="${esc(t('copiedAgo', I18n.ago(tab.lastCopied)))}">${ICON.copy}</span>` : '') +
         `<span class="tab-name">${esc(tab.title || 'Tab')}</span><button class="tab-x" title="${esc(t('closeTab'))}"><span class="dot"></span>${ICON.x}</button>`;
-      el.title = t('tabRenameHint');
+      el.title = tab.file ? tab.file.path : t('tabRenameHint');
       el.onclick = e => {
         if (e.target.closest('.tab-x')) { deleteTab(tab); return; }
         if (tab.id !== current.activeTab) switchTab(tab.id);
       };
-      el.ondblclick = e => { if (!e.target.closest('.tab-x')) renameTabInline(el, tab); };
+      el.ondblclick = e => { if (!tab.file && !e.target.closest('.tab-x')) renameTabInline(el, tab); };
       el.onauxclick = e => { if (e.button === 1) deleteTab(tab); };
       el.oncontextmenu = e => {
         e.preventDefault();
         const ed = editors.get(tab.id);
         menu(e.clientX, e.clientY, [
-          { label: t('rename'), icon: ICON.edit, action: () => renameTabInline(el, tab) },
+          tab.file ? { label: t('fileSaveKey'), icon: ICON.txt, action: () => saveFile(tab) } : { label: t('rename'), icon: ICON.edit, action: () => renameTabInline(el, tab) },
           { label: t('duplicateTab'), icon: ICON.copy, action: () => duplicateTab(tab) },
+          tab.file && tab.file.rich ? { label: t('fileMakePlain'), icon: ICON.eraser, action: () => makePlain(tab) } : null,
           { label: t('exportTabMd'), icon: ICON.md, action: () => exportNote(current, tab, 'md') },
           { label: t('exportTabTxt'), icon: ICON.txt, action: () => exportNote(current, tab, 'txt') },
           { label: t('importAsTab'), icon: ICON.importF, action: () => importPicked() },
@@ -865,7 +938,7 @@
           ed && ed.api.hasInlineImgs() ? { label: t('allImgsToSide'), icon: ICON.img, action: () => ed.api.allImgsToSide() } : null,
           ed && /data-(imp|sent)=/.test(ed.html()) ? { label: t(document.documentElement.classList.contains('mobile') ? 'clearSent' : 'clearImport'), icon: ICON.eraser, action: () => ed.api.clearImported() } : null,
           '-',
-          { label: t('deleteTab'), icon: ICON.trash, danger: true, action: () => deleteTab(tab) }
+          tab.file ? { label: t('closeTab'), icon: ICON.x, action: () => deleteTab(tab) } : { label: t('deleteTab'), icon: ICON.trash, danger: true, action: () => deleteTab(tab) }
         ]);
       };
       el.ondragstart = e => { dragTab = tab; e.dataTransfer.effectAllowed = 'move'; };
@@ -892,11 +965,17 @@
     if (!current) return;
     document.querySelectorAll('#tabs .tab').forEach(el => {
       const tb = current.tabs.find(x => x.id === el.dataset.id);
-      el.classList.toggle('unsaved', !!(tb && tb._unsaved));
+      el.classList.toggle('unsaved', !!(tb && tabDot(tb)));
     });
+    paintFileBar();
     const st = $('stSaved');
     st.classList.toggle('dirty', !!current._unsaved);
     st.innerHTML = current._unsaved ? `<span class="dot"></span>${esc(t('saving'))}` : esc(t('saved'));
+    const f = activeFile();
+    if (f) {
+      st.classList.toggle('dirty', !!f.file.dirty);
+      st.innerHTML = f.file.dirty ? `<span class="dot"></span>${esc(t('fileDirty'))}` : esc(t('fileClean'));
+    }
   }
 
   function renameTabInline(el, tab) {
@@ -944,7 +1023,17 @@
 
   async function deleteTab(tab) {
     syncTab(tab);
-    if (plainText(tab.html) || /<img/.test(tab.html)) {
+    if (tab.file) {
+      // fails diskā paliek; jautājam tikai par nesaglabātām izmaiņām
+      if (tab.file.dirty) {
+        const a = await modal({ title: t('fileCloseQ', tab.title), body: `<p>${t('fileCloseBody')}</p>` + (formatted(tab) ? `<p>${t('fileFmtOnlyHere')}</p>` : ''), ok: t('save'), alt: t('fileDontSave') });
+        if (!a || (a === true && !await saveFile(tab))) return;
+      } else if (formatted(tab)) {
+        const a = await modal({ title: t('fileFmtCloseQ', tab.title), body: `<p>${t('fileFmtOnlyHere')}</p>`, ok: t('exportAsMd'), alt: t('fileFmtClose') });
+        if (!a || (a === true && !await exportNote(current, tab, 'md'))) return;
+      }
+      if (!current || !current.tabs.includes(tab)) return;
+    } else if (plainText(tab.html) || /<img/.test(tab.html)) {
       const ok = await modal({ title: t('deleteTabQ'), body: `<p>${t('deleteTabBody', esc(tab.title))}</p>`, ok: t('delete'), danger: true });
       if (!ok) return;
     }
@@ -962,6 +1051,37 @@
     let ed = editors.get(tab.id);
     if (ed) return ed;
     const nb = current;
+    if (tab.file && tab.file.rich) {
+      ed = Editor.create(tab.html, {
+        tab: '\t',
+        onChange: () => { tab.file.dirty = tab._disk == null || ed.text() !== tab._disk; tab._dirty = true; scheduleSave(); },
+        onCopied: () => { },
+        onCopyImages: copyImages,
+        onImgRemoved: (n, undo) => toast(t('imgRemoved', n), { label: t('undo'), fn: undo }),
+        onStats: s => { if (current && current.activeTab === tab.id) showStats(s); }
+      });
+      ed.text = () => PlainEditor.richText(ed.ed.innerHTML);
+      ed.setText = v => { ed.ed.innerHTML = PlainEditor.toRich(v); ed.refresh(); };
+      ed.page.classList.add('rich-file');
+      editors.set(tab.id, ed);
+      $('editorWrap').appendChild(ed.page);
+      return ed;
+    }
+    if (tab.file) {
+      ed = PlainEditor.create(tab.html, {
+        onFormat: cmd => { if (canFormat(tab) && ensureRich()) { Editor.exec(cmd); Editor.active.api.changed(); } },
+        onImages: files => {
+          if (!canFormat(tab)) { toast(t('fileNoImages')); return; }
+          if (ensureRich()) files.forEach(f => Editor.active.api.insertImageFile(f));
+        },
+        onChange: () => { tab.file.dirty = tab._disk == null || ed.text() !== tab._disk; tab._dirty = true; scheduleSave(); },
+        onText: () => { if (Editor.active === ed && activeQuery()) runFind(true); },
+        onStats: s => { if (current && current.activeTab === tab.id) showStats(s); }
+      });
+      editors.set(tab.id, ed);
+      $('editorWrap').appendChild(ed.page);
+      return ed;
+    }
     ed = Editor.create(tab.html, {
       onChange: () => { tab._dirty = true; tab._unsaved = true; scheduleSave(); },
       onCopied: () => {
@@ -989,6 +1109,8 @@
     ed.refresh();
     setTimeout(() => ed.focus(), 0);
     if ($('search').value) runFind();
+    paintUnsaved();
+    if (tab.file) refreshFile(tab);
   }
 
   function syncTab(tab) {
@@ -1036,10 +1158,18 @@
   async function exportNote(nb, scope, ext) {
     if (nb === current) nb.tabs.forEach(syncTab);
     const md = ext === 'md';
+    const one = scope && scope !== 'all';
+    const html = tb => md ? tb.html : PlainEditor.noImages(tb.html);
+    // txt nes tikai tekstu: ja ir noformējums vai attēli, brīdinām un piedāvājam Markdown
+    if (!md && (one ? [scope] : nb.tabs).some(tb => (!tb.file || tb.file.rich) && PlainEditor.hasFormat(tb.html))) {
+      const a = await modal({ title: t('txtWarnQ'), body: `<p>${t('txtWarnBody')}</p>`, ok: t('txtWarnOk'), alt: t('exportAsMd') });
+      if (!a) return null;
+      if (a === 'alt') return exportNote(nb, scope, 'md');
+    }
     const ctxE = { md, images: [] };
     let content = '', name;
     if (scope && scope !== 'all') {
-      content = Exporter.convert(scope.html, md, ctxE).text;
+      content = scope.file && !md ? fileText(scope) : Exporter.convert(html(scope), md, ctxE).text;
       name = `${nb.title} - ${scope.title}`;
     } else {
       name = nb.title;
@@ -1047,13 +1177,14 @@
       content = md ? `# ${nb.title}\n\n` : `${nb.title}\n${'='.repeat(Math.min(60, nb.title.length))}\n\n`;
       nb.tabs.forEach(tb => {
         if (multi) content += md ? `## ${tb.title}\n\n` : `--- ${tb.title} ---\n\n`;
-        content += Exporter.convert(tb.html, md, ctxE).text.trim() + '\n\n';
+        content += Exporter.convert(html(tb), md, ctxE).text.trim() + '\n\n';
       });
     }
     content = content.replace(/\s+$/, '') + '\n';
     try {
       const path = await Store.exportFile(`${safeName(name)}.${ext}`, ext, content, ctxE.images, md ? 'Markdown' : t('txtLabel'), t('imgFolder'));
       if (path) toast(t('exported', path) + (ctxE.images.length ? t('exportedImgs', ctxE.images.length) : ''));
+      return path;
     } catch (e) { toast(t('exportFailed', e)); }
   }
   $('exportBtn').onclick = () => {
@@ -1084,6 +1215,7 @@
     updateToolbarState(r);
   });
   function lastStatsFor(ed) {
+    if (ed.plain) return ed.stats();
     const cur = ed.page.querySelector('.gutter .cur');
     const spans = [...ed.page.querySelector('.gutter').children];
     const txt = ed.ed.innerText || '';
@@ -1103,6 +1235,7 @@
     document.querySelectorAll('#toolbar .tb-group').forEach(g => g.firstElementChild.classList.toggle('on', !!g.querySelector('.tb-menu .on')));
   }
   function restoreSel() {
+    if (!ensureRich()) return false;
     const ed = Editor.active;
     if (!ed) return false;
     if (savedRange && ed.ed.contains(savedRange.commonAncestorContainer)) {
@@ -1130,6 +1263,7 @@
   $('toolbar').addEventListener('click', async e => {
     const b = e.target.closest('button');
     if (!b || !Editor.active) return;
+    if ((b.dataset.cmd || (b.dataset.act && b.dataset.act !== 'font')) && !ensureRich()) return;
     const ed = Editor.active;
     if (b.closest('.tb-menu')) b.closest('.dd').classList.remove('open');
     if (b.dataset.zoom) {
@@ -1333,7 +1467,7 @@
     menu(x, y, [
       has ? { label: t('copyPlain'), icon: ICON.copy, action: keep(() => document.execCommand('copy')) } : null,
       has ? { label: t('cut'), icon: ICON.cut, action: keep(() => document.execCommand('cut')) } : null,
-      snap && snap.text ? { label: t('paste'), icon: ICON.paste, action: keep(() => document.execCommand('insertText', false, snap.text.replace(/\r?\n/g, ' '))) } : null,
+      snap && snap.text ? { label: t('paste'), icon: ICON.paste, action: keep(() => document.execCommand('insertText', false, inp.tagName === 'TEXTAREA' ? snap.text.replace(/\r\n?/g, '\n') : snap.text.replace(/\r?\n/g, ' '))) } : null,
       { label: t('selectAll'), icon: ICON.selAll, action: () => { inp.focus(); inp.select(); } }
     ]);
   }
@@ -1357,6 +1491,7 @@
 
   /* konteksta izvēlne redaktorā: iezīmētam tekstam – kopēšana; tabulas šūnā – arī tabulas darbības */
   $('editorWrap').addEventListener('contextmenu', e => {
+    if (Editor.active && Editor.active.plain) return;   // faila cilnei – teksta lauka izvēlne
     const td = e.target.closest && e.target.closest('.editor td, .editor th');
     const selItems = Editor.active && e.target.closest && e.target.closest('.editor') && !e.target.closest('pre') ? selectionItems() : [];
     const iw = e.target.closest && e.target.closest('.editor .img-wrap');
@@ -1481,10 +1616,10 @@
     findRanges = [];
     if (window.CSS && CSS.highlights) { CSS.highlights.delete('np-find'); CSS.highlights.delete('np-find-cur'); }
   }
-  function runFind() {
+  function runFind(still) {
     findRanges = [];
     const q = activeQuery().toLowerCase();
-    const ed = Editor.active && Editor.active.ed;
+    const ed = Editor.active && (Editor.active.findRoot || Editor.active.ed);
     if (q && ed) {
       const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT, {
         acceptNode: n => n.parentNode.closest('button') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
@@ -1502,18 +1637,20 @@
       }
     }
     findIdx = Math.min(findIdx, Math.max(0, findRanges.length - 1));
-    paintFind();
+    paintFind(still);
   }
-  function paintFind() {
+  function paintFind(still) {
     $('fCount').textContent = activeQuery() ? (findRanges.length ? `${findIdx + 1}/${findRanges.length}` : '0') : '';
     if (!(window.CSS && CSS.highlights)) return;
     if (!findRanges.length) { clearFind(); return; }
     CSS.highlights.set('np-find', new Highlight(...findRanges));
     const cur = findRanges[findIdx];
     CSS.highlights.set('np-find-cur', new Highlight(cur));
+    if (still) return;
     const page = Editor.active.page;
     const rr = cur.getBoundingClientRect(), pr = page.getBoundingClientRect();
     if (rr.top < pr.top + 30 || rr.bottom > pr.bottom - 30) page.scrollTop += rr.top - pr.top - pr.height / 3;
+    if (Editor.active.plain && (rr.left < pr.left + 60 || rr.right > pr.right - 30)) page.scrollLeft += rr.left - pr.left - pr.width / 3;
   }
   function stepFind(d) {
     if (!findRanges.length) return;
@@ -1523,6 +1660,7 @@
   function selectFound() {
     const r = findRanges[findIdx];
     if (!r || !Editor.active) return;
+    if (Editor.active.plain) { Editor.active.select(r.startOffset, r.endOffset); return; }
     (r.startContainer.parentNode.closest('[contenteditable="true"]') || Editor.active.ed).focus();
     getSelection().removeAllRanges();
     getSelection().addRange(r);
@@ -1654,6 +1792,9 @@
     for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
     return 0;
   };
+  /* Windows: jaunā versija lejupielādējas fonā, tad burbulis piedāvā pārstartēt; instalē klusi pāri esošajai.
+   * Telefonā APK atver pārlūkā – instalēšanu Android vienmēr liek apstiprināt. */
+  let updReady = '', updBusy = null, updOnClose = false, bubbleTimer = 0;
   async function checkUpdate(manual, quiet) {
     if (!Store.isTauri) { if (manual) toast(t('updFailed', 'browser')); return; }
     try {
@@ -1668,43 +1809,67 @@
         if (manual) toast(t('upToDate', cur));
         return;
       }
-      const asset = (j.assets || []).find(a => /setup\.exe$/i.test(a.name));
-      update = { ver, page: j.html_url, url: asset ? asset.browser_download_url : '', sha: asset && asset.digest || '', notes: j.body || '' };
+      const asset = (j.assets || []).find(a => (isMobileUI() ? /\.apk$/i : /setup\.exe$/i).test(a.name));
+      update = { ver, page: j.html_url, url: asset ? asset.browser_download_url : '', sha: asset && asset.digest || '' };
       $('updBtn').classList.remove('hidden');
-      // paziņojam tikai VIENREIZ par katru versiju; pēc tam – tikai pulsējoša ikona
-      if (!quiet && (manual || pref.get('updSeen', '') !== ver)) { pref.set('updSeen', ver); showUpdate(); }
+      if (quiet) return;
+      // burbulis tikai VIENREIZ par katru versiju; pēc tam – tikai pulsējoša ikona
+      const tell = manual || pref.get('updSeen', '') !== ver;
+      if (manual && !isMobileUI() && updReady !== ver) toast(t('updDownloading'));
+      let err = '';
+      try { await prepareUpdate(); } catch (e) { err = String(e.message || e); }
+      if (tell && update) { pref.set('updSeen', ver); updateBubble(err); }
     } catch (e) { if (manual) toast(t('updFailed', e.message || e)); }
   }
-  async function showUpdate() {
+  /** Lejupielādē instalatoru (ja vēl nav); vienlaikus tikai viena lejupielāde */
+  function prepareUpdate() {
+    if (isMobileUI() || !update || !update.url || updReady === update.ver) return Promise.resolve();
+    if (updBusy) return updBusy;
+    const u = update;
+    updReady = '';
+    updBusy = window.__TAURI__.core.invoke('update_download', { url: u.url, sha256: u.sha || null })
+      .then(() => { updReady = u.ver; }).finally(() => { updBusy = null; });
+    return updBusy;
+  }
+  function hideBubble() { clearTimeout(bubbleTimer); $('updBubble').classList.add('hidden'); }
+  async function updateBubble(err) {
     if (!update) return;
-    const cur = await appVersion();
-    const canInstall = !!update.url;
-    const p = modal({
-      title: t('updTitle'),
-      ok: canInstall ? t('updInstall') : t('updOpenPage'),
-      body: `<p>${t('updBody', esc(update.ver), esc(cur))}</p>` +
-        (update.notes ? `<div class="upd-notes">${esc(update.notes.replace(/\r/g, '').slice(0, 1500))}</div>` : '') +
-        `<p class="upd-links"><a href="#" id="updPage">${t('updOpenPage')}</a></p>`
-    });
-    const link = $('updPage');
-    if (link) link.onclick = ev => { ev.preventDefault(); openUrl(update.page); };
-    const ok = await p;
-    if (!ok) return;   // “Vēlāk” / Esc
-    if (!canInstall) { openUrl(update.page); return; }
+    const u = update, cur = await appVersion(), phone = isMobileUI();
+    const ready = !phone && updReady === u.ver;
+    $('ubTitle').textContent = t(ready ? 'updReady' : 'updNew', u.ver);
+    $('ubText').textContent = err ? t('updInstallFailed', err) : t(ready ? 'updReadyText' : 'updNewText', cur);
+    $('ubGo').textContent = t(ready ? 'updRestart' : phone && u.url ? 'updDownload' : 'updOpenPage');
+    $('ubLater').textContent = t(ready ? 'updAfterClose' : 'updLater');
+    $('ubNotes').onclick = () => openUrl(u.page);
+    $('ubNotes').classList.toggle('hidden', !ready && !(phone && u.url));
+    $('ubLater').onclick = () => {
+      hideBubble();
+      if (ready) { updOnClose = true; toast(t('updWillInstall')); }
+    };
+    $('ubGo').onclick = () => { hideBubble(); if (ready) restartToUpdate(); else openUrl(phone && u.url ? u.url : u.page); };
+    const el = $('updBubble');
+    el.classList.add('hidden'); void el.offsetWidth; el.classList.remove('hidden');
+    clearTimeout(bubbleTimer);
+    bubbleTimer = setTimeout(hideBubble, 20000);
+  }
+  async function restartToUpdate() {
     try {
-      // vienmēr tieši uz JAUNĀKO versiju – pārbaudām vēlreiz tieši pirms lejupielādes
+      // vienmēr tieši uz JAUNĀKO versiju – pārbaudām vēlreiz; bez tīkla der jau lejupielādētā
       await checkUpdate(false, true);
-      if (!update || !update.url) { openUrl(update ? update.page : `https://github.com/${REPO}/releases/latest`); return; }
-      toast(t('updDownloading'));
+      if (update && updReady !== update.ver) toast(t('updDownloading'));
+      await prepareUpdate();
       await flushSave();
       try { await Store.backup.now(false); } catch (e) { }
-      await window.__TAURI__.core.invoke('download_update', { url: update.url, sha256: update.sha || null });
-    } catch (e) {
-      toast(t('updInstallFailed', e.message || e));
-      if (update) openUrl(update.page);
-    }
+      await window.__TAURI__.core.invoke('update_install', { restart: true });
+    } catch (e) { toast(t('updInstallFailed', e.message || e)); }
   }
-  $('updBtn').onclick = showUpdate;
+  $('updBtn').onclick = async () => {
+    if (!$('updBubble').classList.contains('hidden')) { hideBubble(); return; }
+    let err = '';
+    if (!isMobileUI() && update && updReady !== update.ver) toast(t('updDownloading'));
+    try { await prepareUpdate(); } catch (e) { err = String(e.message || e); }
+    updateBubble(err);
+  };
   $('syncBtn').onclick = () => SyncX.open();
   if (pref.get('updAuto', '1') !== '0') {
     setTimeout(() => checkUpdate(false), 15000);
@@ -1732,7 +1897,7 @@
       return;
     }
     if (ctrl && (e.code === 'KeyT' || (appMode === 'notes' && e.code === 'KeyN'))) { e.preventDefault(); addTab(); }
-    else if (ctrl && e.code === 'KeyS') { e.preventDefault(); flushSave().then(() => toast(t('saved'))); }
+    else if (ctrl && e.code === 'KeyS') { e.preventDefault(); const f = activeFile(); if (f) saveFile(f); else flushSave().then(() => toast(t('saved'))); }
     else if (ctrl && (e.code === 'Equal' || e.code === 'NumpadAdd')) { e.preventDefault(); zoom += 0.1; applyZoom(true); }
     else if (ctrl && (e.code === 'Minus' || e.code === 'NumpadSubtract')) { e.preventDefault(); zoom -= 0.1; applyZoom(true); }
     else if (ctrl && (e.code === 'Digit0' || e.code === 'Numpad0')) { e.preventDefault(); zoom = 1; applyZoom(true); }
@@ -1743,7 +1908,7 @@
       switchTab(current.tabs[(i + (e.shiftKey ? -1 : 1) + n) % n].id);
     }
     else if (ctrl && e.shiftKey && e.code === 'KeyC' && Editor.active && e.target.closest && e.target.closest('.editor')) { e.preventDefault(); copyWithImages(); }
-    else if (ctrl && e.shiftKey && e.code === 'KeyH') { e.preventDefault(); setColor('back', lastBack); }
+    else if (ctrl && e.shiftKey && e.code === 'KeyH') { e.preventDefault(); const f = activeFile(); if (!f || canFormat(f)) setColor('back', lastBack); }
     else if (e.altKey && !e.ctrlKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
     else if (e.key === 'BrowserBack') { e.preventDefault(); goBack(); }
     // Backspace – tikai, ja kursors nav teksta laukā / redaktorā
@@ -1807,11 +1972,22 @@
     return out.join('');
   }
   async function checkInbox() {
-    if (inboxBusy || !metaReady || !Store.isTauri) return;
+    // atvērts dialogs vai sinhronizācija: sūtījumi pagaida mapē, lai skats nepazustu zem tiem
+    if (inboxBusy || !metaReady || !Store.isTauri || SyncX.isOpen() || !$('modal').classList.contains('hidden')) return;
     inboxBusy = true;
     try {
-      const items = await Store.takeInbox();
-      if (!items.length) return;
+      const all = await Store.takeInbox();
+      const forNotes = it => !!it.source && it.source !== 'Brauzer' && (it.source === 'WinXplorer' || it.target === 'notes');
+      const items = all.filter(it => !forNotes(it));
+      if (items.length) await inboxToBrauzer(items);
+      // attēlus cilnē neatver – tos ērtāk ievilkt vai iekopēt piezīmē
+      const sent = all.filter(forNotes), files = sent.filter(it => it.kind !== 'image' && !it.dataUrl);
+      if (files.length) await openSent(files);
+      if (files.length < sent.length) toast(t('imgDragHint'));
+    } catch (e) { console.warn('inbox', e); }
+    finally { inboxBusy = false; }
+  }
+  async function inboxToBrauzer(items) {
       let nb = notebooks.find(n => n.fromBrauzer);
       if (!nb) {
         nb = {
@@ -1839,8 +2015,122 @@
       if (current === nb) { renderTabs(); scheduleSave(); }
       else { await persist(nb); if (!current) renderHome(); }
       toast(t('inboxAdded', items.length));
-    } catch (e) { console.warn('inbox', e); }
-    finally { inboxBusy = false; }
+  }
+
+  /* ================= faili no WinXplorer: cilne piesaistīta īstajam failam =================
+   * tab.file = { path, encoding, bom, eol, mtime, hash, dirty }; tab._disk – teksts, kāds tas ir diskā.
+   * Melnraksts glabājas piezīmē kā parasti, failā raksta tikai Ctrl+S (src-tauri/src/files.rs). */
+  const samePath = (a, b) => a.replace(/\//g, '\\').toLowerCase() === b.replace(/\//g, '\\').toLowerCase();
+  const fileMeta = i => ({ encoding: i.encoding, bom: i.bom, eol: i.eol, mtime: i.mtime, hash: i.hash, dirty: false });
+  function fileErr(e) {
+    const c = String(e);
+    const known = { missing: 'fileMissing', denied: 'fileDenied', readonly: 'fileReadonly', busy: 'fileBusy', type: 'fileType', binary: 'fileBinary', big: 'fileBig', notallowed: 'fileNotAllowed' }[c];
+    return known ? t(known) : c;
+  }
+  /** Atver saņemtos failus Notes režīmā; aktīvs paliek pēdējais */
+  async function openSent(items) {
+    const nb = notesNotebook();
+    if (appMode !== 'notes' || current !== nb) await setAppMode('notes', true);
+    let last = null;
+    for (const it of items) last = await openSentItem(nb, it) || last;
+    if (!last) return;
+    switchTab(last);
+    scheduleSave();
+    await flushSave();
+  }
+  async function openSentItem(nb, it) {
+    const path = typeof it.path === 'string' ? it.path : '';
+    const title = path.split(/[\\/]/).pop() || String(it.title || 'WinXplorer').slice(0, 100);
+    const add = tab => { nb.tabs.push(tab); return tab.id; };
+    if (path) {
+      const open = nb.tabs.find(tb => tb.file && samePath(tb.file.path, path));
+      if (open) return open.id;   // switchTab pats pārbauda, vai fails diskā nav mainījies
+      try {
+        const i = await Store.file.read(path);
+        const tab = { id: uid(), title, html: PlainEditor.wrap(i.text), file: { path, ...fileMeta(i) } };
+        tab._disk = i.text;
+        return add(tab);
+      } catch (e) { toast(t('fileOpenFailed', title, fileErr(e))); }
+    }
+    // vecāks WinXplorer (bez ceļa) vai fails nav pieejams: parasta kopija, atkāpes saglabājas koda blokā
+    return typeof it.text === 'string' && it.text ? add({ id: uid(), title, html: PlainEditor.wrap(it.text.replace(/\r\n?/g, '\n')) }) : null;
+  }
+  /** Salīdzina ar disku: tīra cilne tiek pārlādēta klusi, cilne ar izmaiņām paliek (jautās saglabājot) */
+  async function refreshFile(tab) {
+    if (tab._busy) return;
+    tab._busy = true;
+    const f = tab.file;
+    try {
+      const i = await Store.file.read(f.path, tab._disk == null || tab._gone ? null : f.mtime);
+      tab._gone = false;
+      if (!i) return;
+      if (i.hash === f.hash) {
+        const ed = editors.get(tab.id);
+        tab._disk = i.text;
+        f.mtime = i.mtime;
+        f.dirty = (ed ? ed.text() : fileText(tab)) !== i.text;
+      } else if (!f.dirty && !(syncTab(tab), formatted(tab))) {
+        setFileText(tab, i);
+        toast(t('fileReloaded', tab.title));
+      } else if (tab._warned !== i.hash) {
+        tab._warned = i.hash;
+        toast(t('fileChangedNote', tab.title));
+      }
+    } catch (e) {
+      if (String(e) === 'missing') f.dirty = true;   // teksts tagad ir tikai Note+
+      if (!tab._gone) toast(t('fileProblem', tab.title, fileErr(e)));
+      tab._gone = true;
+    } finally { tab._busy = false; paintUnsaved(); }
+  }
+  function setFileText(tab, i) {
+    const ed = editors.get(tab.id);
+    Object.assign(tab.file, fileMeta(i));
+    tab._disk = i.text;
+    if (ed) ed.setText(i.text);
+    tab.html = tab.file.rich ? PlainEditor.toRich(i.text) : PlainEditor.wrap(i.text);
+    scheduleSave(true);
+  }
+  /** Ctrl+S: raksta pašā failā. true – saglabāts */
+  async function saveFile(tab, force = false) {
+    const f = tab.file;
+    syncTab(tab);
+    const text = fileText(tab);
+    const fmt = formatted(tab);
+    if (fmt && !f.warned) {
+      const a = await modal({ title: t('txtWarnQ'), body: `<p>${t('fileFmtSaveBody', esc(tab.title))}</p>`, ok: t('txtWarnSave'), alt: t('exportAsMd') });
+      if (a === 'alt') { await exportNote(current, tab, 'md'); return false; }
+      if (!a) return false;
+      f.warned = true;   // par šo failu vairs neatkārtojam
+    }
+    try {
+      const r = await Store.file.write({ path: f.path, text, hash: f.hash, encoding: f.encoding, bom: f.bom, eol: f.eol, force });
+      const ed = editors.get(tab.id);
+      tab._disk = text;
+      tab._gone = false;
+      Object.assign(f, r, { dirty: !!ed && ed.text() !== text });
+      scheduleSave(true);
+      paintUnsaved();
+      toast(t(fmt ? 'fileSavedText' : 'fileSaved', tab.title));
+      return true;
+    } catch (e) {
+      const c = String(e), name = esc(tab.title);
+      if (c === 'conflict') {
+        const a = await modal({ title: t('fileConflictQ'), body: `<p>${t('fileConflictBody', name)}</p>`, ok: t('fileOverwrite'), alt: t('fileReload'), danger: true, safe: true });
+        if (a === true) return saveFile(tab, true);
+        if (a === 'alt') {
+          try { setFileText(tab, await Store.file.read(f.path)); paintUnsaved(); } catch (e2) { toast(fileErr(e2)); }
+        }
+      } else if (c === 'missing') {
+        f.dirty = true;
+        const a = await modal({ title: t('fileMissing'), body: `<p>${t('fileCreateBody', esc(f.path))}</p>`, ok: t('create'), safe: true });
+        if (a) return saveFile(tab, true);
+      } else if (c === 'encode') {
+        const a = await modal({ title: t('fileEncodeQ'), body: `<p>${t('fileEncodeBody', name)}</p>`, ok: t('fileEncodeOk'), safe: true });
+        if (a) { f.encoding = 'utf-8'; f.bom = false; return saveFile(tab, force); }
+      } else await modal({ title: t('fileSaveFailed', tab.title), body: `<p>${esc(fileErr(e))}</p><p>${t('fileKept')}</p>`, cancel: false });
+      paintUnsaved();
+      return false;
+    }
   }
 
   /* ================= SINHRONIZĀCIJA dators ⇄ telefons =================
@@ -1962,6 +2252,8 @@
     const textOf = html => { const d = document.createElement('div'); d.innerHTML = String(html).replace(/<\/(div|li|p|h\d|tr|td|th|pre)>/gi, ' $&').replace(/<br\s*\/?>/gi, ' '); return d.textContent.replace(/\s+/g, ' ').trim(); };
     function pack(nb, shell) {
       const c = cleanCopy(nb);
+      c.tabs = c.tabs.filter(tb => !tb.file);
+      if (!c.tabs.length) c.tabs = [{ id: uid(), title: t('defaultTab'), html: '' }];
       delete c.syncBase; delete c.syncShell; delete c.pcDeleted; delete c.synced;
       if (shell) c.tabs = c.tabs.map(tb => ({ ...tb, html: '' }));
       return c;
@@ -2062,7 +2354,7 @@
         show(`${head(t('syncPhone'))}<p class="sync-ok">${t('syncConnected')}</p><p class="sync-wait"><span class="spin"></span>${t('syncPrepPhone')}</p>`);
         const manifest = notebooks.map(nb => ({
           id: nb.id, title: nb.title, color: nb.color, logo: nb.logo || null, notes: isNotesNb(nb),
-          created: nb.created, updated: nb.updated, tabs: nb.tabs.length, snippet: textOf(nb.tabs.map(x => x.html).join(' ')).slice(0, 80)
+          created: nb.created, updated: nb.updated, tabs: nb.tabs.filter(x => !x.file).length, snippet: textOf(nb.tabs.filter(x => !x.file).map(x => x.html).join(' ')).slice(0, 80)
         }));
         return reply(id, { ok: true, pcId: s.pcId, manifest, deleted: s.deleted });
       }
@@ -2145,7 +2437,7 @@
         }
         x.ch.tabs.forEach(tb => {
           if (!tb.blocks.length) { if (!x.mine) nb.tabs.push({ id: tb.id, title: tb.title, html: '' }); return; }
-          const mt = nb.tabs.find(m => m.id === tb.id) || nb.tabs.find(m => m.title === tb.title);
+          const mt = nb.tabs.find(m => m.id === tb.id && !m.file) || nb.tabs.find(m => m.title === tb.title && !m.file);
           if (mt) { mt.html = mergeInto(mt.html, tb.blocks); if (current === nb) mt._dirty = false; }
           else nb.tabs.push({ id: nb.tabs.some(m => m.id === tb.id) ? uid() : tb.id, title: tb.title, html: mergeInto('', tb.blocks) });
         });
@@ -2530,10 +2822,12 @@
   }
 
   loadAll().then(async () => {
-    checkInbox();
-    setInterval(checkInbox, 4000);
-    window.addEventListener('focus', checkInbox);
-    await offerRestoreIfEmpty();
+    const onFocus = () => { checkInbox(); const f = activeFile(); if (f) refreshFile(f); };
+    window.addEventListener('focus', onFocus);
+    if (win && !isMobileUI()) win.onFocusChanged(e => { if (e.payload) onFocus(); });   // WebView “focus” ne vienmēr atnāk
+    await offerRestoreIfEmpty();   // pirms sūtījumiem: atjaunošana aizstāj visas piezīmes
+    await checkInbox();
+    setInterval(checkInbox, 1500);
     if (appMode === 'notes' && !current) setAppMode('notes', true);
     autoBackup();                              // startā – iepriekšējās sesijas stāvoklis
     setInterval(autoBackup, 20 * 60 * 1000);   // un ik pēc 20 min (tikai, ja kas mainījies)
